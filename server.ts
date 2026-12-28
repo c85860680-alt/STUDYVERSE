@@ -1795,7 +1795,10 @@ async function startServer() {
     const vitePkg = 'vite';
     const { createServer: createViteServer } = await import(/* @vite-ignore */ vitePkg);
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ...(process.env.DISABLE_HMR === 'true' ? { hmr: false } : {}),
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -1813,8 +1816,10 @@ async function startServer() {
 }
 
 export { app };
+export default app;
 
 const IS_SERVERLESS = Boolean(
+  process.env.VERCEL ||
   process.env.NETLIFY ||
   process.env.AWS_LAMBDA_FUNCTION_NAME ||
   process.env.FUNCTIONS_WORKER_RUNTIME
