@@ -11,6 +11,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { apiPost } from '../../lib/api';
+import { processStudyFile } from '../../lib/documentProcessor';
 import { makeNotebookId } from '../../lib/notebookStore';
 import type { LanguageCode } from '../../types/studyverse';
 import type { AudioDialogueLine, AudioOverviewData, NotebookSource, SourceType } from '../../types/notebook';
@@ -22,15 +23,6 @@ interface AudioOverviewCardProps {
   onSaveOverview: (data: AudioOverviewData) => void;
   onAddSource?: (source: NotebookSource) => void;
   onRequestUpload?: () => void;
-}
-
-function readFileAsBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Could not read file.'));
-    reader.readAsDataURL(file);
-  });
 }
 
 export const AudioOverviewCard: React.FC<AudioOverviewCardProps> = ({
@@ -135,59 +127,29 @@ export const AudioOverviewCard: React.FC<AudioOverviewCardProps> = ({
     if (!file) return;
     setError('');
     setGenerating(true);
-    setUploadStatus('Analyzing file...');
+    setUploadStatus('Processing file...');
     try {
-      const lower = file.name.toLowerCase();
-      let kind: SourceType = 'text';
-      let extractRes: { title: string; content: string; summary: string; keyTopics: string[] };
-
-      if (lower.endsWith('.txt') || lower.endsWith('.md') || lower.endsWith('.csv')) {
-        const text = await file.text();
-        kind = 'text';
-        extractRes = await apiPost('/api/notebook/extract-source', {
-          kind: 'text',
-          title: file.name,
-          content: text,
+      const processed = await processStudyFile(file, {
+        language,
+        onProgress: (p) => setUploadStatus(`${p.percent}% · ${p.message}`),
+      });
+      setUploadStatus('Building Source Guide...');
+      const guideKind = processed.sourceType === 'pdf' ? 'pdf' : processed.sourceType === 'docx' ? 'docx' : 'text';
+      const extractRes = await apiPost<{ title: string; content: string; summary: string; keyTopics: string[] }>(
+        '/api/notebook/extract-source',
+        {
+          kind: guideKind,
+          title: processed.title,
+          content: processed.content,
           language,
-        });
-      } else if (file.type === 'application/pdf' || lower.endsWith('.pdf')) {
-        const base64Data = await readFileAsBase64(file);
-        kind = 'pdf';
-        extractRes = await apiPost('/api/notebook/extract-source', {
-          kind: 'pdf',
-          title: file.name,
-          base64Data,
-          mimeType: 'application/pdf',
-          language,
-        });
-      } else if (file.type.startsWith('image/')) {
-        const base64Data = await readFileAsBase64(file);
-        kind = 'image';
-        extractRes = await apiPost('/api/notebook/extract-source', {
-          kind: 'image',
-          title: file.name,
-          base64Data,
-          mimeType: file.type,
-          language,
-        });
-      } else if (file.type.startsWith('audio/')) {
-        const base64Data = await readFileAsBase64(file);
-        kind = 'audio';
-        extractRes = await apiPost('/api/notebook/extract-source', {
-          kind: 'audio',
-          title: file.name,
-          base64Data,
-          mimeType: file.type,
-          language,
-        });
-      } else {
-        throw new Error('Supported formats: PDF, TXT, MD, CSV, images, and audio.');
-      }
+        }
+      );
+      const mappedType: SourceType = processed.sourceType === 'docx' ? 'text' : processed.sourceType;
 
       const newSource: NotebookSource = {
         id: makeNotebookId('src'),
         title: extractRes.title,
-        type: kind,
+        type: mappedType,
         content: extractRes.content,
         summary: extractRes.summary,
         keyTopics: extractRes.keyTopics,
@@ -314,7 +276,7 @@ export const AudioOverviewCard: React.FC<AudioOverviewCardProps> = ({
             type="file"
             disabled={generating}
             onChange={handleUploadAndGenerate}
-            accept=".pdf,.txt,.md,.csv,image/png,image/jpeg,image/webp,audio/mp3,audio/mpeg,audio/wav,audio/webm,audio/ogg,audio/m4a"
+            accept=".pdf,.docx,.txt,.md,.csv,image/*,audio/*"
             className="hidden"
           />
         </label>

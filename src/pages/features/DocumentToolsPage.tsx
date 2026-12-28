@@ -1,8 +1,18 @@
-import React, { useState } from 'react';
-import { BookmarkPlus, FileUp, ScanText } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { BookmarkPlus, FileText, FileUp, ScanText } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { SUBJECTS } from '../../data/catalog';
 import { apiPost } from '../../lib/api';
+import {
+  analyzeDocumentChunked,
+  compressImageFile,
+  formatBytes,
+  getUploadConfig,
+  processStudyFile,
+  splitIntoOrderedChunks,
+  type UploadConfig,
+  type UploadProgress,
+} from '../../lib/documentProcessor';
 import { StudyverseSpinner } from '../../components/Brand';
 import { MarkdownView } from '../../components/MarkdownView';
 import { SaveToNotebookButton } from '../../components/notebook/SaveToNotebookUI';
@@ -13,6 +23,9 @@ interface PdfResult {
   summary: string;
   keyPoints: string[];
   questions: { question: string; answer: string; explanation: string }[];
+  pageCount?: number;
+  chunkCount?: number;
+  processedChars?: number;
 }
 
 interface OcrResult {
@@ -29,61 +42,137 @@ export const DocumentToolsPage: React.FC<{ mode: 'pdf' | 'ocr' }> = ({ mode }) =
   const [previewUrl, setPreviewUrl] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [warning, setWarning] = useState('');
+  const [metaNote, setMetaNote] = useState('');
   const [savedMsg, setSavedMsg] = useState('');
   const [pdfResult, setPdfResult] = useState<PdfResult | null>(null);
   const [ocrResult, setOcrResult] = useState<OcrResult | null>(null);
+  const [progress, setProgress] = useState<UploadProgress | null>(null);
+  const [uploadConfig, setUploadConfig] = useState<UploadConfig | null>(null);
+  const [showManual, setShowManual] = useState(false);
+  const [manualTitle, setManualTitle] = useState('');
+  const [manualText, setManualText] = useState('');
+
+  useEffect(() => {
+    void getUploadConfig().then(setUploadConfig);
+  }, []);
 
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setError('');
+    setWarning('');
+    setMetaNote('');
     setSavedMsg('');
     setPdfResult(null);
     setOcrResult(null);
     setFileName(file.name);
+    setLoading(true);
+    setProgress({ stage: 'validating', percent: 3, message: 'Preparing file...' });
 
-    if (file.size > 7 * 1024 * 1024) {
-      setError('Please choose a file under 7 MB.');
+    try {
+      if (mode === 'pdf') {
+        const processed = await processStudyFile(file, {
+          language,
+          onProgress: (p) => setProgress(p),
+        });
+        if (processed.warning) setWarning(processed.warning);
+
+        const data = await analyzeDocumentChunked(processed, {
+          gradeLevel: profile?.gradeLevel || 10,
+          language,
+          onProgress: (p) => setProgress(p),
+        });
+        setPdfResult(data);
+        setMetaNote(
+          [
+            formatBytes(file.size),
+            data.pageCount ? `${data.pageCount} page${data.pageCount === 1 ? '' : 's'}` : null,
+            data.chunkCount && data.chunkCount > 1 ? `${data.chunkCount} chunks processed in order` : 'Single chunk',
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        );
+      } else {
+        const compressed = await compressImageFile(file, undefined, (p) => setProgress(p));
+        setPreviewUrl(compressed.dataUrl);
+        setProgress({ stage: 'ocr', percent: 65, message: 'Reading handwriting and formatting notes...' });
+        const data = await apiPost<OcrResult>('/api/ai/ocr-handwriting', {
+          base64Data: compressed.dataUrl,
+          mimeType: compressed.mimeType,
+          gradeLevel: profile?.gradeLevel || 10,
+          language,
+        });
+        setOcrResult(data);
+        setMetaNote(
+          compressed.wasCompressed
+            ? `Auto-compressed from ${formatBytes(compressed.originalBytes)} to ${formatBytes(compressed.compressedBytes)} before OCR`
+            : `Original size: ${formatBytes(compressed.originalBytes)}`
+        );
+      }
+      setProgress(null);
+      void recordStudyActivity(6, 1);
+    } catch (err) {
+      setProgress(null);
+      setError(err instanceof Error ? err.message : 'Processing failed. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleManualSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = manualText.trim();
+    if (cleaned.length < 20) {
+      setError('Please paste at least a short paragraph of text.');
       return;
     }
+    setError('');
+    setWarning('');
+    setMetaNote('');
+    setSavedMsg('');
+    setPdfResult(null);
+    setOcrResult(null);
+    setLoading(true);
+    setFileName(manualTitle.trim() || 'Manual Text Input');
 
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const dataUrl = String(reader.result || '');
-      if (mode === 'ocr') setPreviewUrl(dataUrl);
-      setLoading(true);
-      try {
-        if (mode === 'pdf') {
-          const data = await apiPost<PdfResult>('/api/ai/pdf-analyze', {
-            base64Data: dataUrl,
-            fileName: file.name,
-            gradeLevel: profile?.gradeLevel || 10,
-            language,
-          });
-          setPdfResult(data);
-        } else {
-          const data = await apiPost<OcrResult>('/api/ai/ocr-handwriting', {
-            base64Data: dataUrl,
-            mimeType: file.type || 'image/jpeg',
-            gradeLevel: profile?.gradeLevel || 10,
-            language,
-          });
-          setOcrResult(data);
+    try {
+      const cfg = uploadConfig ?? (await getUploadConfig());
+      const chunks = splitIntoOrderedChunks(cleaned, cfg.chunkCharSize);
+      const data = await analyzeDocumentChunked(
+        {
+          title: manualTitle.trim() || 'Pasted Notes',
+          content: cleaned.slice(0, cfg.maxSourceChars),
+          sourceType: 'text',
+          fileName: manualTitle.trim() || 'manual-notes.txt',
+          chunkCount: chunks.length,
+          chunks,
+          originalBytes: cleaned.length,
+          processedBytes: Math.min(cleaned.length, cfg.maxSourceChars),
+        },
+        {
+          gradeLevel: profile?.gradeLevel || 10,
+          language,
+          onProgress: (p) => setProgress(p),
         }
-        void recordStudyActivity(6, 1);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Processing failed. Please try again.');
-      } finally {
-        setLoading(false);
-      }
-    };
-    reader.readAsDataURL(file);
+      );
+      setPdfResult(data);
+      setMetaNote(`${cleaned.length.toLocaleString()} chars · ${chunks.length} chunk${chunks.length === 1 ? '' : 's'}`);
+      setProgress(null);
+      void recordStudyActivity(6, 1);
+    } catch (err) {
+      setProgress(null);
+      setError(err instanceof Error ? err.message : 'Could not analyze manual text.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleSave = async () => {
     if (mode === 'pdf' && pdfResult) {
       await saveNote({
-        title: pdfResult.title || fileName || 'PDF Summary',
+        title: pdfResult.title || fileName || 'Document Summary',
         subject,
         source: 'pdf',
         content: `${pdfResult.summary}\n\nKey Points:\n${pdfResult.keyPoints.map((p) => `- ${p}`).join('\n')}`,
@@ -100,18 +189,21 @@ export const DocumentToolsPage: React.FC<{ mode: 'pdf' | 'ocr' }> = ({ mode }) =
     }
   };
 
+  const maxDocLabel = uploadConfig ? `${uploadConfig.maxUploadMb} MB` : '50 MB';
+  const maxImgLabel = uploadConfig ? `${uploadConfig.maxBinaryMb} MB` : '2.8 MB';
+
   return (
     <div className="space-y-6">
       <div className="rounded-2xl bg-white dark:bg-[#131936] border border-[#E4E7F5] dark:border-[#222B52] p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-xl font-extrabold text-[#10152B] dark:text-white">
-              {mode === 'pdf' ? 'PDF Upload & Chapter Summary' : 'Handwriting Recognition (OCR)'}
+              {mode === 'pdf' ? 'PDF & DOCX Upload & Chapter Summary' : 'Handwriting Recognition (OCR)'}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
               {mode === 'pdf'
-                ? 'Upload a PDF chapter to extract text, summarize key ideas, and generate revision questions.'
-                : 'Upload a clear photo of handwritten notes to extract text, format notes, and create quiz questions.'}
+                ? `Upload PDF, DOCX, TXT, or Markdown up to ${maxDocLabel} — extracted locally in page order and analyzed in chunks.`
+                : `Upload a clear photo of handwritten notes — large images are auto-compressed to fit the ${maxImgLabel} inline OCR limit.`}
             </p>
           </div>
           <select
@@ -132,25 +224,92 @@ export const DocumentToolsPage: React.FC<{ mode: 'pdf' | 'ocr' }> = ({ mode }) =
             <ScanText className="w-8 h-8 text-[#E83E8C]" />
           )}
           <span className="mt-3 text-sm font-bold text-[#10152B] dark:text-white">
-            {fileName || (mode === 'pdf' ? 'Choose a PDF file (max 7 MB)' : 'Upload a photo of handwritten notes (JPG, PNG, WebP)')}
+            {fileName || (mode === 'pdf' ? `Choose a PDF, DOCX, TXT, or MD file (up to ${maxDocLabel})` : 'Upload a photo of handwritten notes (JPG, PNG, WebP — auto-compressed)')}
           </span>
           <span className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Processed securely through the server AI pipeline
+            {mode === 'pdf'
+              ? 'Preserves [Page N] markers, headings & document order across chunked analysis'
+              : `Auto-resized & compressed client-side before sending to OCR`}
           </span>
           <input
             type="file"
-            accept={mode === 'pdf' ? 'application/pdf' : 'image/jpeg,image/png,image/webp'}
+            accept={mode === 'pdf' ? '.pdf,.docx,.txt,.md,.csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'image/*'}
             onChange={(e) => void handleFile(e)}
+            disabled={loading}
             className="sr-only"
           />
         </label>
 
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setShowManual((v) => !v)}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#7047EB] dark:text-[#C4B5FD] hover:underline cursor-pointer"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            {showManual ? 'Hide manual text input' : 'Or paste text manually instead of uploading'}
+          </button>
+          {metaNote && (
+            <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">{metaNote}</span>
+          )}
+        </div>
+
+        {showManual && (
+          <form onSubmit={(e) => void handleManualSubmit(e)} className="mt-4 space-y-3 rounded-2xl bg-[#F5F6FC] dark:bg-[#0B0F21] p-4 border border-[#E4E7F5] dark:border-[#222B52]">
+            <input
+              type="text"
+              value={manualTitle}
+              onChange={(e) => setManualTitle(e.target.value)}
+              placeholder="Optional document title (e.g., Chapter 4 Notes)"
+              className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-white dark:bg-[#131936] px-3 py-2 text-xs text-[#10152B] dark:text-white"
+            />
+            <textarea
+              rows={5}
+              value={manualText}
+              onChange={(e) => setManualText(e.target.value)}
+              placeholder="Paste your chapter text, study notes, or OCR transcript here..."
+              className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-white dark:bg-[#131936] px-3 py-2 text-xs text-[#10152B] dark:text-white"
+            />
+            <button
+              type="submit"
+              disabled={loading || manualText.trim().length < 20}
+              className="rounded-xl bg-[#7047EB] px-4 py-2 text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
+            >
+              Analyze Pasted Text
+            </button>
+          </form>
+        )}
+
         {loading && (
-          <div className="mt-5 flex justify-center">
-            <StudyverseSpinner label={mode === 'pdf' ? 'Extracting and summarizing PDF...' : 'Reading handwriting and formatting notes...'} />
+          <div className="mt-5 space-y-2.5">
+            <div className="flex justify-center">
+              <StudyverseSpinner label={progress?.message || (mode === 'pdf' ? 'Extracting and summarizing document...' : 'Compressing and reading handwriting...')} />
+            </div>
+            {progress && (
+              <div className="max-w-md mx-auto">
+                <div className="h-2 rounded-full bg-[#E4E7F5] dark:bg-[#222B52] overflow-hidden">
+                  <div
+                    className="h-full sv-gradient-bg transition-all duration-300"
+                    style={{ width: `${Math.max(4, Math.min(100, progress.percent))}%` }}
+                  />
+                </div>
+                <p className="mt-1 text-center text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  {progress.percent}% · {progress.message}
+                </p>
+              </div>
+            )}
           </div>
         )}
-        {error && <p className="mt-4 text-xs font-medium text-rose-600 dark:text-rose-400">{error}</p>}
+        {warning && (
+          <p className="mt-4 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+            {warning}
+          </p>
+        )}
+        {error && (
+          <p className="mt-4 rounded-xl bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-800 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300">
+            {error}
+          </p>
+        )}
       </div>
 
       {mode === 'ocr' && previewUrl && (
@@ -174,12 +333,12 @@ export const DocumentToolsPage: React.FC<{ mode: 'pdf' | 'ocr' }> = ({ mode }) =
                 </button>
                 <SaveToNotebookButton
                   draft={{
-                    title: pdfResult.title || fileName || 'PDF Chapter',
+                    title: pdfResult.title || fileName || 'Document Chapter',
                     content: `${pdfResult.summary}\n\nKey Points:\n${pdfResult.keyPoints.map((p) => `- ${p}`).join('\n')}\n\nExtracted Text:\n${pdfResult.extractedExcerpt}\n\nPractice Questions:\n${pdfResult.questions.map((q, i) => `${i + 1}. ${q.question}\nAnswer: ${q.answer}`).join('\n\n')}`,
                     saveAs: 'both',
                     sourceType: 'pdf',
                     artifactKind: 'study_guide',
-                    featureLabel: 'PDF Upload',
+                    featureLabel: 'Document Upload',
                   }}
                 />
               </div>

@@ -319,7 +319,140 @@ app.use((req, _res, next) => {
   next();
 });
 
-app.use(express.json({ limit: '15mb' }));
+// ============================================================================
+// CONFIGURABLE UPLOAD & CHUNKING LIMITS (Hosting & AI API Aware)
+// ============================================================================
+const HOSTING_PROFILE: 'vercel' | 'netlify' | 'server' = process.env.VERCEL
+  ? 'vercel'
+  : process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME
+    ? 'netlify'
+    : 'server';
+
+const defaultJsonBodyMb = HOSTING_PROFILE === 'vercel' ? 4 : HOSTING_PROFILE === 'netlify' ? 5 : 25;
+const envJsonBodyMb = Number(process.env.MAX_JSON_BODY_MB);
+const MAX_JSON_BODY_MB = HOSTING_PROFILE === 'vercel'
+  ? 4
+  : HOSTING_PROFILE === 'netlify'
+    ? 5
+    : Number.isFinite(envJsonBodyMb)
+      ? Math.min(30, Math.max(4, Math.floor(envJsonBodyMb)))
+      : defaultJsonBodyMb;
+
+const envMaxUploadMb = Number(process.env.MAX_UPLOAD_MB);
+const MAX_UPLOAD_MB = Number.isFinite(envMaxUploadMb)
+  ? Math.min(100, Math.max(10, Math.floor(envMaxUploadMb)))
+  : 50;
+
+// Gemini inline media limit is 20 MB; base64 adds ~33% overhead, so stay safely below both host & API limits.
+const MAX_INLINE_BINARY_MB = HOSTING_PROFILE === 'vercel'
+  ? 2.8
+  : HOSTING_PROFILE === 'netlify'
+    ? 3.5
+    : Math.min(14, Number((MAX_JSON_BODY_MB * 0.72).toFixed(1)));
+
+const CHUNK_CHAR_SIZE = 12_000;
+const MAX_SOURCE_CHARS = 120_000;
+
+function checkBase64BinaryLimit(cleanBase64: string): { ok: boolean; binaryMb: number; maxMb: number } {
+  const padding = cleanBase64.endsWith('==') ? 2 : cleanBase64.endsWith('=') ? 1 : 0;
+  const approxBytes = Math.max(0, Math.floor((cleanBase64.length * 3) / 4) - padding);
+  const binaryMb = Number((approxBytes / (1024 * 1024)).toFixed(2));
+  return { ok: binaryMb <= MAX_INLINE_BINARY_MB, binaryMb, maxMb: MAX_INLINE_BINARY_MB };
+}
+
+function sampleRepresentativeText(text: string, maxChars: number): string {
+  const clean = text.trim();
+  if (clean.length <= maxChars) return clean;
+  const part = Math.floor(maxChars / 3);
+  const midStart = Math.max(0, Math.floor((clean.length - part) / 2));
+  return [
+    clean.slice(0, part),
+    '\n\n[... middle section ...]\n\n',
+    clean.slice(midStart, midStart + part),
+    '\n\n[... later section ...]\n\n',
+    clean.slice(clean.length - part),
+  ].join('');
+}
+
+app.use(express.json({ limit: `${MAX_JSON_BODY_MB}mb` }));
+
+app.use((err: { type?: string; status?: number }, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (err && (err.type === 'entity.too.large' || err.status === 413)) {
+    res.status(413).json({
+      error: `Request payload exceeded the ${MAX_JSON_BODY_MB} MB hosting limit for "${HOSTING_PROFILE}". Use client-side text extraction (PDF/DOCX), compress images, or split the file into smaller sections.`,
+      maxJsonBodyMb: MAX_JSON_BODY_MB,
+      maxBinaryMb: MAX_INLINE_BINARY_MB,
+      hostingProfile: HOSTING_PROFILE,
+    });
+    return;
+  }
+  next(err);
+});
+
+// Expose verified runtime upload capabilities to the frontend
+app.get('/api/config/upload', (_req, res) => {
+  res.json({
+    hostingProfile: HOSTING_PROFILE,
+    maxUploadMb: MAX_UPLOAD_MB,
+    maxBinaryMb: MAX_INLINE_BINARY_MB,
+    maxJsonBodyMb: MAX_JSON_BODY_MB,
+    chunkCharSize: CHUNK_CHAR_SIZE,
+    maxSourceChars: MAX_SOURCE_CHARS,
+    supportedFormats: ['pdf', 'docx', 'txt', 'md', 'csv', 'jpg', 'jpeg', 'png', 'webp', 'mp3', 'wav', 'm4a', 'webm', 'ogg'],
+  });
+});
+
+// Summarize a single extracted document chunk (preserves [Page N] markers and headings)
+app.post('/api/documents/summarize-chunk', aiRateLimiter, async (req, res) => {
+  try {
+    const {
+      chunkIndex = 0,
+      totalChunks = 1,
+      chunkText = '',
+      fileName = 'document',
+      gradeLevel = 8,
+      language = 'en',
+    } = req.body ?? {};
+    const text = String(chunkText || '').trim().slice(0, CHUNK_CHAR_SIZE + 4000);
+    if (text.length < 10) {
+      res.status(400).json({ error: 'Chunk text is too short to summarize.' });
+      return;
+    }
+    const idx = Math.max(0, Number(chunkIndex) || 0);
+    const total = Math.max(1, Number(totalChunks) || 1);
+    const clampedGrade = Math.min(12, Math.max(1, Number(gradeLevel) || 8));
+
+    const ai = getGeminiClient();
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      input: `Summarize part ${idx + 1} of ${total} from "${String(fileName).slice(0, 120)}" for a Class ${clampedGrade} student. Keep all [Page N] references, headings, formulas, and facts in their original order.\n\nCHUNK TEXT:\n${text}`,
+      system_instruction: `Extract only factual details present in this chunk. Preserve [Page N] labels and section headings faithfully. Return JSON with summary and keyPoints (3-6 concise items). ${languageDirective(language)}`,
+      generation_config: { thinking_level: 'minimal' },
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            summary: { type: 'string' },
+            keyPoints: { type: 'array', items: { type: 'string' } },
+          },
+          required: ['summary', 'keyPoints'],
+        },
+      },
+    });
+    const parsed = safeParseJson(interaction.output_text, { summary: text.slice(0, 600), keyPoints: [] as string[] });
+    res.json({
+      chunkIndex: idx,
+      totalChunks: total,
+      summary: String(parsed.summary || '').trim(),
+      keyPoints: Array.isArray(parsed.keyPoints) ? parsed.keyPoints.slice(0, 8).map(String) : [],
+    });
+  } catch (err) {
+    handleGeminiError(res, err, 'Could not summarize this document chunk. Please try again.');
+  }
+});
 
 // Health endpoint
 app.get('/api/health', (_req, res) => {
@@ -600,22 +733,104 @@ app.post('/api/ai/notes-to-quiz', aiRateLimiter, async (req, res) => {
   }
 });
 
-// 3. PDF Upload & Chapter Analysis
+// 3. Document Upload & Chapter Analysis (supports chunked extracted text OR bounded inline PDF)
 app.post('/api/ai/pdf-analyze', aiRateLimiter, async (req, res) => {
   try {
-    const { base64Data, fileName = 'document.pdf', gradeLevel = 8, language = 'en' } = req.body ?? {};
+    const {
+      base64Data,
+      extractedText,
+      chunks,
+      pageCount,
+      fileName = 'document.pdf',
+      gradeLevel = 8,
+      language = 'en',
+    } = req.body ?? {};
+    const clampedGrade = Math.min(12, Math.max(1, Number(gradeLevel) || 8));
+    const safeFileName = String(fileName).slice(0, 120);
+
+    const normalizedChunks: string[] = Array.isArray(chunks)
+      ? chunks
+          .map((c: unknown) => {
+            if (typeof c === 'string') return c.trim();
+            if (c && typeof c === 'object' && 'text' in c) return String((c as { text?: unknown }).text || '').trim();
+            return '';
+          })
+          .filter(Boolean)
+      : [];
+
+    const combinedText = normalizedChunks.length > 0
+      ? normalizedChunks.map((c, i) => `--- Section ${i + 1}/${normalizedChunks.length} ---\n${c}`).join('\n\n')
+      : typeof extractedText === 'string'
+        ? extractedText.trim()
+        : '';
+
+    const ai = getGeminiClient();
+    const responseSchema = {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        extractedExcerpt: { type: 'string' },
+        summary: { type: 'string' },
+        keyPoints: { type: 'array', items: { type: 'string' } },
+        questions: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              question: { type: 'string' },
+              answer: { type: 'string' },
+              explanation: { type: 'string' },
+            },
+            required: ['question', 'answer', 'explanation'],
+          },
+        },
+      },
+      required: ['title', 'extractedExcerpt', 'summary', 'keyPoints', 'questions'],
+    };
+
+    if (combinedText.length >= 20) {
+      const processedChars = combinedText.length;
+      const contextForPrompt = sampleRepresentativeText(combinedText, 48_000);
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        input: `Analyze this extracted document ("${safeFileName}"${pageCount ? `, ${Number(pageCount)} pages` : ''}${normalizedChunks.length > 1 ? `, ${normalizedChunks.length} ordered chunks` : ''}) for a Class ${clampedGrade} student. Preserve page references ([Page N]), headings, and section order. Produce a clear summary, core terms/formulas as keyPoints, an accurate extractedExcerpt, and 5 practice questions with answers and explanations.\n\nDOCUMENT CONTENT:\n${contextForPrompt}`,
+        system_instruction: `Extract factual content directly from the provided document text. Preserve [Page N] references, headings, and document order. Never fabricate chapters that are not in the document. Use a friendly, encouraging tone with a few tasteful educational emojis (like 📄, ✨, 💡, 🎯) in the summary, keyPoints, and question explanations. Keep extractedExcerpt accurate and literal. ${languageDirective(language)}`,
+        generation_config: { thinking_level: 'minimal' },
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: responseSchema,
+        },
+      });
+
+      const parsed = safeParseJson<Record<string, unknown> | null>(interaction.output_text, null);
+      if (!parsed || typeof parsed !== 'object') {
+        res.status(502).json({ error: 'Unable to parse the document summary. Please try another document.' });
+        return;
+      }
+      res.json({
+        ...parsed,
+        pageCount: Number(pageCount) || undefined,
+        chunkCount: normalizedChunks.length || 1,
+        processedChars,
+      });
+      return;
+    }
+
     if (typeof base64Data !== 'string' || !base64Data.trim()) {
-      res.status(400).json({ error: 'Please upload a valid PDF file.' });
+      res.status(400).json({ error: 'Please upload a valid PDF/DOCX file or paste document text.' });
       return;
     }
     const cleanBase64 = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
-    if (cleanBase64.length > 10_000_000) {
-      res.status(400).json({ error: 'PDF file is too large (max ~7 MB).' });
+    const sizeCheck = checkBase64BinaryLimit(cleanBase64);
+    if (!sizeCheck.ok) {
+      res.status(413).json({
+        error: `Direct PDF upload is ${sizeCheck.binaryMb} MB, which exceeds the ${sizeCheck.maxMb} MB inline upload limit on ${HOSTING_PROFILE}. Use client-side text extraction (chunked mode), split the PDF into smaller parts, or paste the chapter text manually.`,
+      });
       return;
     }
-    const clampedGrade = Math.min(12, Math.max(1, Number(gradeLevel) || 8));
 
-    const ai = getGeminiClient();
     const interaction = await ai.interactions.create({
       model: 'gemini-helium',
       input: [
@@ -626,7 +841,7 @@ app.post('/api/ai/pdf-analyze', aiRateLimiter, async (req, res) => {
         },
         {
           type: 'text',
-          text: `Analyze this PDF ("${String(fileName).slice(0, 120)}") for a Class ${clampedGrade} student. Extract the key text overview, summarize the main chapters or sections, list core terms/formulas, and generate 5 practice questions with answers and explanations.`,
+          text: `Analyze this PDF ("${safeFileName}") for a Class ${clampedGrade} student. Extract the key text overview preserving [Page N] references, summarize the main chapters or sections in order, list core terms/formulas, and generate 5 practice questions with answers and explanations.`,
         },
       ],
       system_instruction: `Extract factual content directly from the uploaded PDF. Never fabricate chapters that are not in the document. Use a friendly, encouraging tone with a few tasteful educational emojis (like 📄, ✨, 💡, 🎯) in the summary, keyPoints, and question explanations. Keep extractedExcerpt accurate and literal. ${languageDirective(language)}`,
@@ -635,39 +850,21 @@ app.post('/api/ai/pdf-analyze', aiRateLimiter, async (req, res) => {
       response_format: {
         type: 'text',
         mime_type: 'application/json',
-        schema: {
-          type: 'object',
-          properties: {
-            title: { type: 'string' },
-            extractedExcerpt: { type: 'string' },
-            summary: { type: 'string' },
-            keyPoints: { type: 'array', items: { type: 'string' } },
-            questions: {
-              type: 'array',
-              items: {
-                type: 'object',
-                properties: {
-                  question: { type: 'string' },
-                  answer: { type: 'string' },
-                  explanation: { type: 'string' },
-                },
-                required: ['question', 'answer', 'explanation'],
-              },
-            },
-          },
-          required: ['title', 'extractedExcerpt', 'summary', 'keyPoints', 'questions'],
-        },
+        schema: responseSchema,
       },
     });
 
-    const parsed = safeParseJson(interaction.output_text, null);
-    if (!parsed) {
+    const parsed = safeParseJson<Record<string, unknown> | null>(interaction.output_text, null);
+    if (!parsed || typeof parsed !== 'object') {
       res.status(502).json({ error: 'Unable to parse the PDF summary. Please try another document.' });
       return;
     }
-    res.json(parsed);
+    res.json({
+      ...parsed,
+      chunkCount: 1,
+    });
   } catch (err) {
-    handleGeminiError(res, err, 'PDF analysis failed. Ensure the file is a readable PDF and try again.');
+    handleGeminiError(res, err, 'Document analysis failed. Ensure the file is readable and try again.');
   }
 });
 
@@ -779,8 +976,11 @@ app.post('/api/ai/ocr-handwriting', aiRateLimiter, async (req, res) => {
     }
     const cleanBase64 = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
     const validMime = ['image/jpeg', 'image/png', 'image/webp'].includes(mimeType) ? mimeType : 'image/jpeg';
-    if (cleanBase64.length > 10_000_000) {
-      res.status(400).json({ error: 'Image is too large (max ~7 MB).' });
+    const imgSizeCheck = checkBase64BinaryLimit(cleanBase64);
+    if (!imgSizeCheck.ok) {
+      res.status(413).json({
+        error: `Image payload is ${imgSizeCheck.binaryMb} MB, exceeding the ${imgSizeCheck.maxMb} MB inline limit on ${HOSTING_PROFILE}. Compress or resize the image to JPEG before uploading, or type the notes manually.`,
+      });
       return;
     }
     const clampedGrade = Math.min(12, Math.max(1, Number(gradeLevel) || 8));
@@ -1002,13 +1202,13 @@ app.post('/api/notebook/extract-source', aiRateLimiter, async (req, res) => {
     let extractedTitle = String(title || '').trim().slice(0, 140);
     let extractedContent = '';
 
-    if (kind === 'text' || kind === 'note') {
-      extractedContent = String(content || '').trim().slice(0, 40000);
+    if (kind === 'text' || kind === 'note' || kind === 'docx') {
+      extractedContent = String(content || '').trim().slice(0, MAX_SOURCE_CHARS);
       if (extractedContent.length < 10) {
         res.status(400).json({ error: 'Please enter at least a short sentence of source text.' });
         return;
       }
-      if (!extractedTitle) extractedTitle = extractedContent.split('\n')[0].slice(0, 60) || 'Pasted Note';
+      if (!extractedTitle) extractedTitle = extractedContent.split('\n')[0].slice(0, 60) || (kind === 'docx' ? 'Uploaded DOCX' : 'Pasted Note');
     } else if (kind === 'url') {
       const targetUrl = String(url || '').trim();
       if (!/^https?:\/\/\S+$/i.test(targetUrl)) {
@@ -1036,42 +1236,58 @@ app.post('/api/notebook/extract-source', aiRateLimiter, async (req, res) => {
         }
       }
     } else if (kind === 'pdf') {
-      const cleanBase64 = typeof base64Data === 'string' && base64Data.includes(',')
-        ? base64Data.split(',')[1]
-        : String(base64Data || '');
-      if (!cleanBase64) {
-        res.status(400).json({ error: 'Please select a valid PDF file.' });
-        return;
+      const providedText = typeof content === 'string' ? content.trim() : '';
+      if (providedText.length >= 20) {
+        extractedContent = providedText.slice(0, MAX_SOURCE_CHARS);
+        if (!extractedTitle) extractedTitle = 'Uploaded PDF';
+      } else {
+        const cleanBase64 = typeof base64Data === 'string' && base64Data.includes(',')
+          ? base64Data.split(',')[1]
+          : String(base64Data || '');
+        if (!cleanBase64) {
+          res.status(400).json({ error: 'Please select a valid PDF file.' });
+          return;
+        }
+        const pdfCheck = checkBase64BinaryLimit(cleanBase64);
+        if (!pdfCheck.ok) {
+          res.status(413).json({
+            error: `Direct PDF payload is ${pdfCheck.binaryMb} MB, exceeding the ${pdfCheck.maxMb} MB inline limit on ${HOSTING_PROFILE}. Use chunked client-side extraction, split the PDF, or paste the text manually.`,
+          });
+          return;
+        }
+        const interaction = await ai.interactions.create({
+          model: 'gemini-helium',
+          input: [
+            { type: 'document', mime_type: 'application/pdf', data: cleanBase64 },
+            {
+              type: 'text',
+              text: `Extract the readable text, [Page N] markers, section headings, key data, and core definitions from this PDF ("${extractedTitle || 'Document'}") cleanly in structured text so it can be searched and cited in a notebook.`,
+            },
+          ],
+          system_instruction: 'Transcribe accurately from the PDF. Preserve key terminology, [Page N] references, headings, and numbers.',
+          generation_config: { thinking_level: 'minimal' },
+          store: false,
+        });
+        extractedContent = interaction.output_text?.trim() || '';
+        if (!extractedContent) {
+          res.status(502).json({ error: 'Could not extract readable text from this PDF.' });
+          return;
+        }
+        if (!extractedTitle) extractedTitle = 'Uploaded PDF';
       }
-      if (cleanBase64.length > 10_000_000) {
-        res.status(400).json({ error: 'PDF is too large (max ~7 MB).' });
-        return;
-      }
-      const interaction = await ai.interactions.create({
-        model: 'gemini-helium',
-        input: [
-          { type: 'document', mime_type: 'application/pdf', data: cleanBase64 },
-          {
-            type: 'text',
-            text: `Extract the readable text, section headings, key data, and core definitions from this PDF ("${extractedTitle || 'Document'}") cleanly in structured text so it can be searched and cited in a notebook.`,
-          },
-        ],
-        system_instruction: 'Transcribe accurately from the PDF. Preserve key terminology, headings, and numbers.',
-        generation_config: { thinking_level: 'minimal' },
-        store: false,
-      });
-      extractedContent = interaction.output_text?.trim() || '';
-      if (!extractedContent) {
-        res.status(502).json({ error: 'Could not extract readable text from this PDF.' });
-        return;
-      }
-      if (!extractedTitle) extractedTitle = 'Uploaded PDF';
     } else if (kind === 'image') {
       const cleanBase64 = typeof base64Data === 'string' && base64Data.includes(',')
         ? base64Data.split(',')[1]
         : String(base64Data || '');
       if (!cleanBase64) {
         res.status(400).json({ error: 'Please upload a valid image file.' });
+        return;
+      }
+      const imgCheck = checkBase64BinaryLimit(cleanBase64);
+      if (!imgCheck.ok) {
+        res.status(413).json({
+          error: `Image payload is ${imgCheck.binaryMb} MB, exceeding the ${imgCheck.maxMb} MB inline limit on ${HOSTING_PROFILE}. Compress or resize the image before uploading.`,
+        });
         return;
       }
       const validMime = ['image/jpeg', 'image/png', 'image/webp'].includes(mimeType) ? mimeType : 'image/jpeg';
@@ -1102,6 +1318,13 @@ app.post('/api/notebook/extract-source', aiRateLimiter, async (req, res) => {
         res.status(400).json({ error: 'Please upload a valid audio file.' });
         return;
       }
+      const audioCheck = checkBase64BinaryLimit(cleanBase64);
+      if (!audioCheck.ok) {
+        res.status(413).json({
+          error: `Audio payload is ${audioCheck.binaryMb} MB, exceeding the ${audioCheck.maxMb} MB inline limit on ${HOSTING_PROFILE}. Trim/compress the recording to a smaller MP3/M4A clip or paste a transcript manually.`,
+        });
+        return;
+      }
       const validAudioMime = ['audio/mp3', 'audio/mpeg', 'audio/wav', 'audio/webm', 'audio/ogg', 'audio/m4a', 'audio/mp4'].includes(mimeType)
         ? (mimeType === 'audio/mpeg' ? 'audio/mp3' : mimeType)
         : 'audio/mp3';
@@ -1125,10 +1348,10 @@ app.post('/api/notebook/extract-source', aiRateLimiter, async (req, res) => {
       return;
     }
 
-    // Generate concise Source Guide summary & key topics
+    // Generate concise Source Guide summary & key topics across the whole document
     const guideRes = await ai.interactions.create({
       model: 'gemini-helium',
-      input: `Create a brief Source Guide for "${extractedTitle}".\n\nSOURCE CONTENT:\n${extractedContent.slice(0, 12000)}`,
+      input: `Create a brief Source Guide for "${extractedTitle}".\n\nSOURCE CONTENT:\n${sampleRepresentativeText(extractedContent, 16_000)}`,
       system_instruction: `Return a JSON object with a 2-3 sentence encouraging summary (1 light emoji ok) and 4-6 concise key topic chips (2-4 words each). ${languageDirective(language)}`,
       generation_config: { thinking_level: 'minimal' },
       store: false,
@@ -1149,9 +1372,10 @@ app.post('/api/notebook/extract-source', aiRateLimiter, async (req, res) => {
 
     res.json({
       title: extractedTitle,
-      content: extractedContent.slice(0, 40000),
+      content: extractedContent.slice(0, MAX_SOURCE_CHARS),
       summary: guide.summary,
       keyTopics: Array.isArray(guide.keyTopics) ? guide.keyTopics.slice(0, 6) : [],
+      truncated: extractedContent.length > MAX_SOURCE_CHARS,
     });
   } catch (err) {
     handleGeminiError(res, err, 'Could not process this source right now. Please try again.');

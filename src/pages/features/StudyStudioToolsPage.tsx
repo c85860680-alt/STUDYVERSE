@@ -34,55 +34,14 @@ import { useNotebookBridge } from '../../context/NotebookBridgeContext';
 import type { MindMapNode } from '../../types/notebook';
 import type { LanguageCode } from '../../types/studyverse';
 
-function readFileAsBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Could not read file.'));
-    reader.readAsDataURL(file);
-  });
-}
+import { processStudyFile } from '../../lib/documentProcessor';
 
 async function extractUploadedFile(
   file: File,
   language: LanguageCode
 ): Promise<{ title: string; content: string }> {
-  const lower = file.name.toLowerCase();
-  if (lower.endsWith('.txt') || lower.endsWith('.md') || lower.endsWith('.csv')) {
-    return { title: file.name, content: await file.text() };
-  }
-  const base64Data = await readFileAsBase64(file);
-  if (file.type === 'application/pdf' || lower.endsWith('.pdf')) {
-    const res = await apiPost<{ title: string; content: string }>('/api/notebook/extract-source', {
-      kind: 'pdf',
-      title: file.name,
-      base64Data,
-      mimeType: 'application/pdf',
-      language,
-    });
-    return { title: res.title, content: res.content };
-  }
-  if (file.type.startsWith('image/')) {
-    const res = await apiPost<{ title: string; content: string }>('/api/notebook/extract-source', {
-      kind: 'image',
-      title: file.name,
-      base64Data,
-      mimeType: file.type,
-      language,
-    });
-    return { title: res.title, content: res.content };
-  }
-  if (file.type.startsWith('audio/')) {
-    const res = await apiPost<{ title: string; content: string }>('/api/notebook/extract-source', {
-      kind: 'audio',
-      title: file.name,
-      base64Data,
-      mimeType: file.type,
-      language,
-    });
-    return { title: res.title, content: res.content };
-  }
-  throw new Error('Supported files: PDF, TXT, MD, CSV, PNG/JPG/WEBP images, and audio.');
+  const processed = await processStudyFile(file, { language });
+  return { title: processed.title, content: processed.content };
 }
 
 /* =========================================================================
@@ -240,7 +199,7 @@ export const SmartTextToolPage: React.FC<{ tool: 'summarize' | 'notes' }> = ({ t
                 type="file"
                 disabled={uploading}
                 onChange={(e) => void handleUpload(e)}
-                accept=".pdf,.txt,.md,.csv,image/png,image/jpeg,image/webp,audio/mp3,audio/mpeg,audio/wav,audio/webm,audio/ogg,audio/m4a"
+                accept=".pdf,.docx,.txt,.md,.csv,image/*,audio/*"
                 className="hidden"
               />
             </label>
@@ -462,7 +421,7 @@ export const MindMapGeneratorPage: React.FC = () => {
                 type="file"
                 disabled={uploading}
                 onChange={(e) => void handleUpload(e)}
-                accept=".pdf,.txt,.md,.csv,image/png,image/jpeg,image/webp,audio/mp3,audio/mpeg,audio/wav,audio/webm,audio/ogg,audio/m4a"
+                accept=".pdf,.docx,.txt,.md,.csv,image/*,audio/*"
                 className="hidden"
               />
             </label>
@@ -632,7 +591,7 @@ export const TextToSpeechPage: React.FC = () => {
               type="file"
               disabled={uploading}
               onChange={(e) => void handleUpload(e)}
-              accept=".pdf,.txt,.md,.csv,image/png,image/jpeg,image/webp"
+              accept=".pdf,.docx,.txt,.md,.csv,image/*"
               className="hidden"
             />
           </label>

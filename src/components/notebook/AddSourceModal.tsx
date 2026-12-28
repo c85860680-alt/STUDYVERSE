@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiPost } from '../../lib/api';
+import { processStudyFile, type UploadProgress } from '../../lib/documentProcessor';
 import { makeNotebookId } from '../../lib/notebookStore';
 import type { LanguageCode } from '../../types/studyverse';
 import type { NotebookSource, SourceType } from '../../types/notebook';
@@ -23,15 +24,6 @@ interface AddSourceModalProps {
   language: LanguageCode;
   onClose: () => void;
   onAdd: (source: NotebookSource) => void;
-}
-
-function readFileAsBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Could not read file.'));
-    reader.readAsDataURL(file);
-  });
 }
 
 export const AddSourceModal: React.FC<AddSourceModalProps> = ({
@@ -47,6 +39,7 @@ export const AddSourceModal: React.FC<AddSourceModalProps> = ({
   const [discoverQuery, setDiscoverQuery] = useState('');
   const [discoverResults, setDiscoverResults] = useState<{ overview: string; sources: Array<{ url: string; title: string }> } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<UploadProgress | null>(null);
   const [importingUrl, setImportingUrl] = useState('');
   const [error, setError] = useState('');
 
@@ -71,46 +64,34 @@ export const AddSourceModal: React.FC<AddSourceModalProps> = ({
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setError('');
     setBusy(true);
+    setProgress({ stage: 'validating', percent: 4, message: 'Checking file...' });
     try {
-      const lower = file.name.toLowerCase();
-      if (lower.endsWith('.txt') || lower.endsWith('.md') || lower.endsWith('.csv')) {
-        const text = await file.text();
-        const res = await apiPost<{ title: string; content: string; summary: string; keyTopics: string[] }>(
-          '/api/notebook/extract-source',
-          { kind: 'text', title: file.name, content: text, language }
-        );
-        finishAdd(res, 'text');
-      } else if (file.type === 'application/pdf' || lower.endsWith('.pdf')) {
-        const base64Data = await readFileAsBase64(file);
-        const res = await apiPost<{ title: string; content: string; summary: string; keyTopics: string[] }>(
-          '/api/notebook/extract-source',
-          { kind: 'pdf', title: file.name, base64Data, mimeType: 'application/pdf', language }
-        );
-        finishAdd(res, 'pdf');
-      } else if (file.type.startsWith('image/')) {
-        const base64Data = await readFileAsBase64(file);
-        const res = await apiPost<{ title: string; content: string; summary: string; keyTopics: string[] }>(
-          '/api/notebook/extract-source',
-          { kind: 'image', title: file.name, base64Data, mimeType: file.type, language }
-        );
-        finishAdd(res, 'image');
-      } else if (file.type.startsWith('audio/')) {
-        const base64Data = await readFileAsBase64(file);
-        const res = await apiPost<{ title: string; content: string; summary: string; keyTopics: string[] }>(
-          '/api/notebook/extract-source',
-          { kind: 'audio', title: file.name, base64Data, mimeType: file.type, language }
-        );
-        finishAdd(res, 'audio');
-      } else {
-        setError('Supported formats: PDF, TXT, MD, CSV, PNG/JPG/WEBP images, and MP3/WAV/M4A/WEBM audio.');
-      }
+      const processed = await processStudyFile(file, {
+        language,
+        onProgress: (p) => setProgress({ ...p, percent: Math.min(82, Math.round(p.percent * 0.82)) }),
+      });
+      setProgress({ stage: 'analyzing', percent: 90, message: 'Building Source Guide...' });
+      const guideKind = processed.sourceType === 'pdf' ? 'pdf' : processed.sourceType === 'docx' ? 'docx' : 'text';
+      const res = await apiPost<{ title: string; content: string; summary: string; keyTopics: string[] }>(
+        '/api/notebook/extract-source',
+        {
+          kind: guideKind,
+          title: processed.title,
+          content: processed.content,
+          language,
+        }
+      );
+      const mappedType: SourceType = processed.sourceType === 'docx' ? 'text' : processed.sourceType;
+      finishAdd(res, mappedType);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to process file.');
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   };
 
@@ -253,11 +234,23 @@ export const AddSourceModal: React.FC<AddSourceModalProps> = ({
           {tab === 'upload' && (
             <label className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#7047EB]/40 bg-[#F5F6FC] dark:bg-[#0B0F21] p-10 text-center cursor-pointer hover:border-[#7047EB] transition">
               {busy ? (
-                <>
-                  <Loader2 className="w-9 h-9 text-[#7047EB] animate-spin mb-3" />
-                  <p className="text-sm font-bold text-[#10152B] dark:text-white">Extracting &amp; building Source Guide...</p>
-                  <p className="text-xs text-slate-500 mt-1">PDF, images, and audio are transcribed automatically.</p>
-                </>
+                <div className="w-full max-w-xs">
+                  <Loader2 className="w-9 h-9 text-[#7047EB] animate-spin mb-3 mx-auto" />
+                  <p className="text-sm font-bold text-[#10152B] dark:text-white">
+                    {progress?.message || 'Extracting & building Source Guide...'}
+                  </p>
+                  {progress && (
+                    <div className="mt-3 h-2 rounded-full bg-[#E4E7F5] dark:bg-[#222B52] overflow-hidden">
+                      <div
+                        className="h-full sv-gradient-bg transition-all duration-300"
+                        style={{ width: `${Math.max(4, Math.min(100, progress.percent))}%` }}
+                      />
+                    </div>
+                  )}
+                  <p className="text-[11px] text-slate-500 mt-1.5">
+                    {progress ? `${progress.percent}% complete` : 'Preserving page order and headings'}
+                  </p>
+                </div>
               ) : (
                 <>
                   <div className="sv-squircle-icon w-14 h-14 sv-gradient-bg text-white flex items-center justify-center shadow-lg mb-3">
@@ -267,10 +260,10 @@ export const AddSourceModal: React.FC<AddSourceModalProps> = ({
                     Click to upload a source file
                   </p>
                   <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-                    Supports PDF, TXT, Markdown, CSV, Images (OCR), and Audio (Transcription)
+                    Supports PDF, DOCX, TXT, Markdown, CSV, Images (auto-compressed OCR), and Audio
                   </p>
                   <div className="mt-4 flex flex-wrap justify-center gap-3 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    <span className="inline-flex items-center gap-1"><FileText className="w-3.5 h-3.5 text-[#3978F6]" /> PDF / Docs</span>
+                    <span className="inline-flex items-center gap-1"><FileText className="w-3.5 h-3.5 text-[#3978F6]" /> PDF / DOCX</span>
                     <span className="inline-flex items-center gap-1"><ImageIcon className="w-3.5 h-3.5 text-[#E83E8C]" /> Handwritten OCR</span>
                     <span className="inline-flex items-center gap-1"><Headphones className="w-3.5 h-3.5 text-[#19B8A6]" /> Audio Notes</span>
                   </div>
@@ -280,7 +273,7 @@ export const AddSourceModal: React.FC<AddSourceModalProps> = ({
                 type="file"
                 disabled={busy}
                 onChange={handleFileChange}
-                accept=".pdf,.txt,.md,.csv,image/png,image/jpeg,image/webp,audio/mp3,audio/mpeg,audio/wav,audio/webm,audio/ogg,audio/m4a"
+                accept=".pdf,.docx,.txt,.md,.csv,image/*,audio/*"
                 className="hidden"
               />
             </label>

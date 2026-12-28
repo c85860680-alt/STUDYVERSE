@@ -21,6 +21,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { SUBJECTS } from '../../data/catalog';
 import { apiPost } from '../../lib/api';
+import { processStudyFile } from '../../lib/documentProcessor';
 import {
   CHAT_EXAMPLE_PROMPTS,
   detectLanguage,
@@ -126,40 +127,9 @@ function writeThreads(threads: SavedThread[]): void {
   }
 }
 
-function readFileAsBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Could not read file.'));
-    reader.readAsDataURL(file);
-  });
-}
-
 async function extractFileSource(file: File, language: LanguageCode): Promise<AttachedSource> {
-  const lower = file.name.toLowerCase();
-  if (lower.endsWith('.txt') || lower.endsWith('.md') || lower.endsWith('.csv')) {
-    return { title: file.name, content: (await file.text()).slice(0, 24000) };
-  }
-  const base64Data = await readFileAsBase64(file);
-  const kind =
-    file.type === 'application/pdf' || lower.endsWith('.pdf')
-      ? 'pdf'
-      : file.type.startsWith('image/')
-      ? 'image'
-      : file.type.startsWith('audio/')
-      ? 'audio'
-      : '';
-  if (!kind) {
-    throw new Error('Supported files: PDF, TXT, MD, CSV, PNG/JPG/WEBP images, and audio.');
-  }
-  const res = await apiPost<{ title: string; content: string }>('/api/notebook/extract-source', {
-    kind,
-    title: file.name,
-    base64Data,
-    mimeType: file.type || (kind === 'pdf' ? 'application/pdf' : 'application/octet-stream'),
-    language,
-  });
-  return { title: res.title || file.name, content: (res.content || '').slice(0, 24000) };
+  const processed = await processStudyFile(file, { language });
+  return { title: processed.title, content: processed.content };
 }
 
 export const AITutorPage: React.FC<{ voiceMode?: boolean; mode?: TutorMode }> = ({
@@ -780,7 +750,7 @@ export const AITutorPage: React.FC<{ voiceMode?: boolean; mode?: TutorMode }> = 
         <input
           ref={fileInputRef}
           type="file"
-          accept=".pdf,.txt,.md,.csv,image/*,audio/*"
+          accept=".pdf,.docx,.txt,.md,.csv,image/*,audio/*"
           className="hidden"
           onChange={(e) => void handleFileUpload(e)}
         />
