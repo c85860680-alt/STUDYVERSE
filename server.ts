@@ -6,6 +6,24 @@ import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import { initializeApp, getApps, getApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
+import {
+  CreditError,
+  adminAdjustUserCredits,
+  claimOrResumeGuestSession,
+  finalizeReservation,
+  getAdminDashboardData,
+  getAdminUserHistory,
+  getCreditSummaryForUser,
+  getGuestStatusSummary,
+  getPublicCreditCosts,
+  refundReservation,
+  releaseGuestSession,
+  reserveCredits,
+  syncRegisteredUser,
+  updateAdminSettingsAndCosts,
+  verifyGuestSessionToken,
+  type CreditReservation,
+} from './server/creditStore.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -91,6 +109,30 @@ function getAudioGeminiClient(): GoogleGenAI {
     });
   }
   return cachedAudioAi;
+}
+
+// Dedicated v1beta client for Video generation (gemini-omni-1.2-flash) with 5-minute timeout
+let cachedMediaAi: GoogleGenAI | null = null;
+let cachedMediaKey = '';
+function getMediaGeminiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    const err = new Error('AI service is not configured yet. Please set GEMINI_API_KEY in Settings > Secrets.');
+    (err as Error & { statusCode?: number }).statusCode = 503;
+    throw err;
+  }
+  if (!cachedMediaAi || cachedMediaKey !== apiKey) {
+    cachedMediaKey = apiKey;
+    cachedMediaAi = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        timeout: 300_000,
+        headers: { 'User-Agent': 'aistudio-build' },
+      },
+    });
+  }
+  return cachedMediaAi;
 }
 
 interface NotebookSourcePayload {
@@ -187,6 +229,118 @@ async function requireVerifiedAdmin(req: Request, res: Response, next: NextFunct
   }
   req.verifiedUser = user;
   next();
+}
+
+type FeatureKeyResolver = string | ((req: Request) => string);
+
+/**
+ * Reserves credits before running an AI route, blocks insufficient balances
+ * or restricted guest features, finalizes strictly on HTTP 2xx/3xx, and
+ * AUTOMATICALLY REFUNDS credits if the request fails or disconnects early.
+ */
+function requireCredits(featureResolver: FeatureKeyResolver) {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    const featureKey =
+      typeof featureResolver === 'function' ? featureResolver(req) : featureResolver;
+    let reservation: CreditReservation | null = null;
+
+    try {
+      const user = await verifyBearerToken(req);
+      const guestTokenHeader = String(req.headers['x-guest-session'] || '').trim();
+
+      if (user) {
+        req.verifiedUser = user;
+        // Ensure registered user exists in credit DB (no retroactive default grant after initial signup)
+        await syncRegisteredUser({
+          uid: user.uid,
+          email: user.email,
+          displayName: user.name,
+        });
+        reservation = await reserveCredits({
+          subjectType: 'user',
+          userId: user.uid,
+          featureKey,
+        });
+      } else if (guestTokenHeader) {
+        const guest = await verifyGuestSessionToken(guestTokenHeader);
+        if (!guest) {
+          res.status(401).json({
+            error: 'Your guest session has expired or is inactive. Please activate Guest Mode or sign in.',
+            code: 'GUEST_SESSION_REQUIRED',
+          });
+          return;
+        }
+        reservation = await reserveCredits({
+          subjectType: 'guest',
+          userId: guest.guestId,
+          guestToken: guestTokenHeader,
+          featureKey,
+        });
+      } else {
+        res.status(401).json({
+          error: 'Please sign in or start the Guest session to use AI features.',
+          code: 'AUTH_REQUIRED',
+        });
+        return;
+      }
+
+      res.locals.creditReservation = reservation;
+      res.setHeader('X-Credits-Cost', String(reservation.cost));
+      res.setHeader('X-Credits-Remaining', String(reservation.balanceAfterReserve));
+
+      let settled = false;
+      const settle = async (ok: boolean, reason: string) => {
+        if (settled || !reservation) return;
+        settled = true;
+        try {
+          if (ok) {
+            await finalizeReservation(reservation);
+          } else {
+            await refundReservation(reservation, reason);
+          }
+        } catch (err) {
+          console.error('Credit settle error:', err instanceof Error ? err.message : String(err));
+        }
+      };
+
+      const origJson = res.json.bind(res);
+      res.json = ((body: unknown) => {
+        const ok = res.statusCode >= 200 && res.statusCode < 400;
+        const errMsg =
+          !ok && body && typeof body === 'object' && 'error' in (body as Record<string, unknown>)
+            ? String((body as Record<string, unknown>).error)
+            : `HTTP ${res.statusCode}`;
+        void settle(ok, errMsg).finally(() => {
+          if (!res.headersSent) {
+            origJson(body);
+          }
+        });
+        return res;
+      }) as Response['json'];
+
+      res.on('finish', () => {
+        if (!settled) {
+          const ok = res.statusCode >= 200 && res.statusCode < 400;
+          void settle(ok, `HTTP ${res.statusCode}`);
+        }
+      });
+
+      res.on('close', () => {
+        if (!settled && !res.writableEnded) {
+          void settle(false, 'Request disconnected before completion');
+        }
+      });
+
+      next();
+    } catch (err) {
+      if (err instanceof CreditError) {
+        res.status(err.statusCode).json({ error: err.message, code: err.code });
+        return;
+      }
+      console.error('Credit check failed:', err instanceof Error ? err.message : String(err));
+      res.status(500).json({ error: 'Could not verify credit balance. Please try again.' });
+    }
+  };
 }
 
 function handleGeminiError(res: Response, err: unknown, fallbackMessage: string) {
@@ -403,7 +557,7 @@ app.get('/api/config/upload', (_req, res) => {
 });
 
 // Summarize a single extracted document chunk (preserves [Page N] markers and headings)
-app.post('/api/documents/summarize-chunk', aiRateLimiter, async (req, res) => {
+app.post('/api/documents/summarize-chunk', aiRateLimiter, requireCredits('pdf-upload'), async (req, res) => {
   try {
     const {
       chunkIndex = 0,
@@ -492,8 +646,495 @@ app.get('/api/auth/role', async (req, res) => {
   });
 });
 
+// ============================================================================
+// CREDIT MANAGEMENT, SINGLE GUEST ACCOUNT & ADMIN DASHBOARD ROUTES
+// ============================================================================
+
+// Public credit costs & guest policy metadata
+app.get('/api/credits/costs', async (_req, res) => {
+  try {
+    const data = await getPublicCreditCosts();
+    res.json(data);
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Could not load credit costs.' });
+  }
+});
+
+// Sync verified Firebase user into the credit DB (grants default credits strictly ONCE on signup)
+app.post('/api/users/sync-profile', async (req, res) => {
+  try {
+    const user = await verifyBearerToken(req);
+    if (!user) {
+      res.status(401).json({ error: 'Authentication required to sync profile.' });
+      return;
+    }
+    const { displayName, role, gradeLevel } = req.body ?? {};
+    const safeRole: 'student' | 'teacher' | 'parent' | undefined =
+      role === 'teacher' || role === 'parent' || role === 'student' ? role : undefined;
+    const synced = await syncRegisteredUser({
+      uid: user.uid,
+      email: user.email,
+      displayName: typeof displayName === 'string' ? displayName : user.name,
+      role: safeRole,
+      gradeLevel: typeof gradeLevel === 'number' ? gradeLevel : undefined,
+    });
+    res.json(synced);
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to sync user profile.' });
+  }
+});
+
+// Current authenticated user OR active guest credit summary
+app.get('/api/credits/me', async (req, res) => {
+  try {
+    const user = await verifyBearerToken(req);
+    if (user) {
+      await syncRegisteredUser({ uid: user.uid, email: user.email, displayName: user.name });
+      const summary = await getCreditSummaryForUser(user.uid);
+      res.json(summary);
+      return;
+    }
+    const guestToken = String(req.headers['x-guest-session'] || '').trim();
+    if (guestToken) {
+      const status = await getGuestStatusSummary(guestToken);
+      if (!status.isOwner) {
+        res.status(401).json({ error: 'Guest session is inactive or invalid.', code: 'GUEST_SESSION_REQUIRED' });
+        return;
+      }
+      res.json({
+        isGuest: true,
+        balance: status.balance ?? 0,
+        totalDistributed: status.startingCredits,
+        totalConsumed: status.totalConsumed ?? 0,
+        usageByFeature: status.usageByFeature,
+        usageCountByFeature: status.usageCountByFeature,
+        recentTransactions: status.recentTransactions,
+        featureCosts: status.featureCosts,
+        featureLabels: status.featureLabels,
+        allowedFeatures: status.allowedFeatures,
+        featureLimits: status.featureLimits,
+        lastResetAt: status.lastResetAt,
+        nextResetEligibleAt: status.nextResetEligibleAt,
+        resetIntervalHours: status.resetIntervalHours,
+        remainingMs: status.remainingMs,
+        resetReason: status.resetReason,
+        serverNowMs: status.serverNowMs,
+      });
+      return;
+    }
+    res.status(401).json({ error: 'Sign in or start Guest Mode to view credits.' });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Could not fetch credit summary.' });
+  }
+});
+
+app.get('/api/credits/history', async (req, res) => {
+  try {
+    const user = await verifyBearerToken(req);
+    if (user) {
+      const summary = await getCreditSummaryForUser(user.uid);
+      res.json({ transactions: summary.recentTransactions, balance: summary.balance });
+      return;
+    }
+    const guestToken = String(req.headers['x-guest-session'] || '').trim();
+    if (guestToken) {
+      const status = await getGuestStatusSummary(guestToken);
+      if (!status.isOwner) {
+        res.status(401).json({ error: 'Guest session is inactive.' });
+        return;
+      }
+      res.json({ transactions: status.recentTransactions, balance: status.balance ?? 0 });
+      return;
+    }
+    res.status(401).json({ error: 'Authentication required.' });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Could not load credit history.' });
+  }
+});
+
+// Single Guest Account session management
+app.post('/api/guest/session', async (req, res) => {
+  try {
+    const existingSessionToken = String(
+      req.headers['x-guest-session'] || req.body?.existingSessionToken || ''
+    ).trim();
+    const displayName = typeof req.body?.displayName === 'string' ? req.body.displayName : 'Guest Learner';
+    const result = await claimOrResumeGuestSession({ existingSessionToken, displayName });
+    res.json(result);
+  } catch (err) {
+    if (err instanceof CreditError) {
+      res.status(err.statusCode).json({ error: err.message, code: err.code });
+      return;
+    }
+    res.status(500).json({ error: 'Could not start guest session.' });
+  }
+});
+
+app.get('/api/guest/status', async (req, res) => {
+  try {
+    const guestToken = String(req.headers['x-guest-session'] || '').trim();
+    const status = await getGuestStatusSummary(guestToken || undefined);
+    res.json(status);
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Could not load guest status.' });
+  }
+});
+
+app.post('/api/guest/release', async (req, res) => {
+  try {
+    const guestToken = String(req.headers['x-guest-session'] || req.body?.sessionToken || '').trim();
+    const result = await releaseGuestSession({ sessionToken: guestToken });
+    res.json(result);
+  } catch (err) {
+    if (err instanceof CreditError) {
+      res.status(err.statusCode).json({ error: err.message, code: err.code });
+      return;
+    }
+    res.status(500).json({ error: 'Could not release guest session.' });
+  }
+});
+
+// Admin Credit & Dashboard APIs (STRICTLY server-verified admin!)
+app.get('/api/admin/dashboard', requireVerifiedAdmin, async (req, res) => {
+  try {
+    const q = typeof req.query.q === 'string' ? req.query.q : '';
+    const data = await getAdminDashboardData(q);
+    res.json({
+      ...data,
+      adminEmail: req.verifiedUser?.email,
+      adminUid: req.verifiedUser?.uid,
+      aiConfigured: Boolean(process.env.GEMINI_API_KEY),
+    });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Could not load admin dashboard.' });
+  }
+});
+
+app.post('/api/admin/credits/adjust', requireVerifiedAdmin, async (req, res) => {
+  try {
+    const { userId, action, amount, note, idempotencyKey } = req.body ?? {};
+    const result = await adminAdjustUserCredits({
+      userId: String(userId || ''),
+      action,
+      amount: amount !== undefined ? Number(amount) : undefined,
+      note: typeof note === 'string' ? note : undefined,
+      idempotencyKey: String(idempotencyKey || ''),
+      actorUid: req.verifiedUser!.uid,
+    });
+    res.json(result);
+  } catch (err) {
+    if (err instanceof CreditError) {
+      res.status(err.statusCode).json({ error: err.message, code: err.code });
+      return;
+    }
+    res.status(500).json({ error: 'Could not adjust credits.' });
+  }
+});
+
+app.get('/api/admin/users/:userId/history', requireVerifiedAdmin, async (req, res) => {
+  try {
+    const history = await getAdminUserHistory(String(req.params.userId || ''));
+    res.json(history);
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Could not load user credit history.' });
+  }
+});
+
+app.get('/api/admin/settings', requireVerifiedAdmin, async (_req, res) => {
+  try {
+    const data = await getAdminDashboardData('');
+    res.json({ settings: data.settings, featureCosts: data.featureCosts, featureLabels: data.featureLabels });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Could not load settings.' });
+  }
+});
+
+app.put('/api/admin/settings', requireVerifiedAdmin, async (req, res) => {
+  try {
+    const { settings, featureCosts } = req.body ?? {};
+    const updated = await updateAdminSettingsAndCosts({
+      settings: settings && typeof settings === 'object' ? settings : undefined,
+      featureCosts: featureCosts && typeof featureCosts === 'object' ? featureCosts : undefined,
+      actorUid: req.verifiedUser!.uid,
+    });
+    res.json(updated);
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Could not update settings.' });
+  }
+});
+
+app.post('/api/admin/guest/reset-lock', requireVerifiedAdmin, async (_req, res) => {
+  try {
+    const result = await releaseGuestSession({ forceByAdmin: true });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Could not reset guest session lock.' });
+  }
+});
+
+// ============================================================================
+// SEPARATE AI PHOTO GENERATOR & AI VIDEO GENERATOR STUDIO ROUTES
+// ============================================================================
+
+const PHOTO_STYLE_2D: Record<string, string> = {
+  cartoon: 'Authentic flat 2D cartoon illustration, crisp black ink outlines, cel-shaded flat color fills, expressive 2D shapes, ZERO 3D rendering, no photorealistic lighting.',
+  anime: 'Authentic 2D Japanese anime illustration, clean hand-drawn line art, vibrant cel-shading, painted 2D background, classic studio anime key visual, strictly flat 2D medium.',
+  educational: 'Clean 2D educational textbook illustration, flat vector diagrams, neat visual callouts, crisp outlines, high-contrast color coding, clear instructional layout, strictly 2D.',
+  vector: 'Minimal flat 2D vector art illustration, crisp geometric curves, solid vibrant swatches, modern editorial vector style, zero gradients imitating 3D.',
+  character: 'Authentic 2D character design sheet art, clean linework, flat cel colors, clear silhouette, hand-illustrated 2D turnaround style.',
+  background: 'Hand-painted 2D animated background art, crisp layered gouache/cel aesthetic, sweeping flat atmospheric color planes, zero 3D CGI rendering.',
+  diagram: 'Precision 2D technical/scientific educational diagram, clean labeled vector lines, schematic flat shapes, crystal-clear visual hierarchy, strictly 2D.',
+};
+
+const PHOTO_STYLE_3D: Record<string, string> = {
+  character: 'High-craft 3D stylized character render, physically-based subsurface scattering, soft studio rim lighting, tactile materials, deep shadows, volumetric ambient occlusion, cinematic depth of field.',
+  cartoon: 'Charming 3D animated movie cartoon model, sculpted clay/vinyl surfaces, global illumination, soft shadows, expressive dimensional proportions, studio-grade 3D render.',
+  object: 'Photorealistic 3D object render, accurate PBR reflections, realistic metallic/glass/fabric micro-textures, crisp directional shadows, studio cyclorama depth.',
+  environment: 'Expansive cinematic 3D environment render, volumetric god-rays, atmospheric fog, physically accurate lighting, deep parallax depth, detailed 3D architecture and terrain.',
+  educational: 'Detailed 3D educational cutaway model, clean anatomical/mechanical layered depth, studio softbox illumination, realistic tactile materials, high-clarity 3D render.',
+  product: 'Commercial 3D product render, studio softbox reflections, crisp contact shadows, subtle depth of field, ultra-sharp surface micro-textures, luxury dimensional presentation.',
+};
+
+app.post('/api/studio/photo', aiRateLimiter, requireCredits('photo-studio'), async (req, res) => {
+  try {
+    const {
+      prompt = '',
+      mode = '2d',
+      style = 'educational',
+      aspectRatio = '16:9',
+      resolution = '2K',
+      referenceImageBase64 = '',
+      referenceMimeType = 'image/jpeg',
+      editInstruction = '',
+    } = req.body ?? {};
+
+    const cleanPrompt = String(prompt || '').trim().slice(0, 2000);
+    if (!cleanPrompt) {
+      res.status(400).json({ error: 'Please describe the image you want to generate.' });
+      return;
+    }
+
+    const is3D = String(mode).toLowerCase() === '3d';
+    const allowedAspects = ['1:1', '3:4', '4:3', '9:16', '16:9'];
+    const safeAspect = allowedAspects.includes(String(aspectRatio)) ? String(aspectRatio) : '16:9';
+    const allowedRes = ['1K', '2K', '4K'];
+    const safeRes = allowedRes.includes(String(resolution).toUpperCase()) ? String(resolution).toUpperCase() : '2K';
+
+    const styleDirective = is3D
+      ? (PHOTO_STYLE_3D[String(style)] || PHOTO_STYLE_3D.educational)
+      : (PHOTO_STYLE_2D[String(style)] || PHOTO_STYLE_2D.educational);
+
+    const artDirection = is3D
+      ? `VISUAL MEDIUM: TRUE 3D RENDER. ${styleDirective} Strictly render genuine three-dimensional geometry, perspective depth, physical lighting, contact shadows, and surface textures.`
+      : `VISUAL MEDIUM: TRUE 2D ARTWORK. ${styleDirective} Strictly DO NOT render as a 3D model, CGI, or photograph.`;
+
+    const fullPrompt = editInstruction
+      ? `${artDirection}\n\nEDIT REQUEST: ${String(editInstruction).slice(0, 600)}\nBASE SCENE: ${cleanPrompt}`
+      : `${artDirection}\n\nSUBJECT: ${cleanPrompt}`;
+
+    const ai = getGeminiClient();
+    const inputParts: Array<Record<string, unknown>> = [];
+    const cleanRef = typeof referenceImageBase64 === 'string' && referenceImageBase64.includes(',')
+      ? referenceImageBase64.split(',')[1]
+      : String(referenceImageBase64 || '').trim();
+
+    if (cleanRef) {
+      const refCheck = checkBase64BinaryLimit(cleanRef);
+      if (!refCheck.ok) {
+        res.status(413).json({
+          error: `Reference image is ${refCheck.binaryMb} MB, exceeding the ${refCheck.maxMb} MB inline limit.`,
+        });
+        return;
+      }
+      const validMime = ['image/jpeg', 'image/png', 'image/webp'].includes(referenceMimeType) ? referenceMimeType : 'image/jpeg';
+      inputParts.push({ type: 'image', mime_type: validMime, data: cleanRef });
+    }
+    inputParts.push({ type: 'text', text: fullPrompt });
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-nano-banana-3',
+      input: inputParts as unknown as string,
+      response_format: {
+        type: 'image',
+        aspect_ratio: safeAspect,
+        image_size: safeRes,
+      } as unknown as Record<string, unknown>,
+      generation_config: { thinking_level: 'minimal' } as unknown as Record<string, unknown>,
+    });
+
+    const outImg = (interaction as unknown as { output_image?: { data?: string; mime_type?: string } }).output_image;
+    const base64 = outImg?.data || '';
+    if (!base64) {
+      res.status(502).json({ error: 'Image model returned no image data. Please try refining your prompt.' });
+      return;
+    }
+
+    res.json({
+      imageBase64: base64,
+      mimeType: outImg?.mime_type || 'image/png',
+      mode: is3D ? '3d' : '2d',
+      style: String(style),
+      aspectRatio: safeAspect,
+      resolution: safeRes,
+      modelUsed: 'gemini-nano-banana-3',
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('not found') || msg.includes('PERMISSION_DENIED') || msg.includes('403') || msg.includes('billing') || msg.includes('paid')) {
+      res.status(402).json({
+        error: 'AI Photo Generation (gemini-nano-banana-3) requires a paid Gemini API key with billing enabled. Your credits were automatically refunded.',
+        code: 'PAID_API_REQUIRED',
+      });
+      return;
+    }
+    handleGeminiError(res, err, 'Could not generate image right now. Your credits were refunded.');
+  }
+});
+
+const VIDEO_STYLE_2D: Record<string, string> = {
+  cartoon: 'Authentic 2D cel-shaded cartoon animation, hand-drawn frame-by-frame motion, crisp ink outlines, vibrant flat color palettes, squash-and-stretch 2D movement, painted 2D parallax background, zero 3D CGI.',
+  anime: 'Authentic 2D Japanese anime animation, expressive hand-drawn line art, dynamic anime camera pan, cel-shaded light streaks, flowing 2D hair/cloth motion, painted sky backgrounds.',
+  educational: 'Clean 2D animated educational explainer, smooth flat vector motion graphics, sliding diagrams, clear visual transitions, crisp icons and callout arrows, strictly flat 2D animation.',
+  whiteboard: 'Classic 2D frame-by-frame whiteboard sketch animation, crisp marker line reveal, clean hand-drawn flat icons, instructional pacing, strictly 2D.',
+};
+
+const VIDEO_STYLE_3D: Record<string, string> = {
+  cinematic: 'High-end 3D CGI animation, physically-based rendering, volumetric lighting, realistic depth of field, sweeping 3D dolly camera movement, detailed global illumination and contact shadows.',
+  cartoon: '3D animated feature-film cartoon style, expressive sculpted 3D characters, warm subsurface scattering, soft studio shadows, fluid 3D character animation.',
+  educational: '3D interactive scientific visualization animation, smooth orbital camera around a cutaway 3D model, crisp PBR surface textures, dramatic layered depth and lighting.',
+  environment: 'Realistic 3D architectural and nature flythrough, volumetric fog, sun shafts, physically accurate water/foliage motion, deep cinematic parallax.',
+};
+
+app.post('/api/studio/video', aiRateLimiter, requireCredits('video-studio'), async (req, res) => {
+  try {
+    const {
+      prompt = '',
+      mode = '2d',
+      style = 'educational',
+      aspectRatio = '16:9',
+      duration = '6s',
+      resolution = '1080p',
+      startImageBase64 = '',
+      startImageMimeType = 'image/jpeg',
+      referenceImages = [],
+      previousInteractionId = '',
+    } = req.body ?? {};
+
+    const cleanPrompt = String(prompt || '').trim().slice(0, 2000);
+    if (!cleanPrompt) {
+      res.status(400).json({ error: 'Please enter a video prompt describing the scene.' });
+      return;
+    }
+
+    const is3D = String(mode).toLowerCase() === '3d';
+    const safeAspect = String(aspectRatio) === '9:16' ? '9:16' : '16:9';
+    const rawDuration = Math.min(15, Math.max(3, parseInt(String(duration), 10) || 6));
+    const safeDuration = `${rawDuration}s`;
+    const allowedRes = ['360p', '720p', '1080p', '4k'];
+    const requestedRes = String(resolution).toLowerCase();
+    const safeRes = allowedRes.includes(requestedRes) ? requestedRes : '1080p';
+
+    const styleDirective = is3D
+      ? (VIDEO_STYLE_3D[String(style)] || VIDEO_STYLE_3D.educational)
+      : (VIDEO_STYLE_2D[String(style)] || VIDEO_STYLE_2D.educational);
+
+    const artDirection = is3D
+      ? `VISUAL MEDIUM: TRUE 3D ANIMATED VIDEO. ${styleDirective} Must visibly show three-dimensional depth, orbiting/dolly camera perspective, real shadows, and dimensional PBR materials.`
+      : `VISUAL MEDIUM: TRUE 2D ANIMATED VIDEO. ${styleDirective} Must strictly look like genuine flat 2D animation with 2D character/background motion — DO NOT render as 3D CGI.`;
+
+    const mediaAi = getMediaGeminiClient();
+    const inputParts: Array<Record<string, unknown>> = [];
+
+    const cleanStart = typeof startImageBase64 === 'string' && startImageBase64.includes(',')
+      ? startImageBase64.split(',')[1]
+      : String(startImageBase64 || '').trim();
+    if (cleanStart) {
+      const check = checkBase64BinaryLimit(cleanStart);
+      if (!check.ok) {
+        res.status(413).json({ error: `Start image is ${check.binaryMb} MB, exceeding ${check.maxMb} MB limit.` });
+        return;
+      }
+      inputParts.push({
+        type: 'image',
+        mime_type: ['image/jpeg', 'image/png', 'image/webp'].includes(startImageMimeType) ? startImageMimeType : 'image/jpeg',
+        data: cleanStart,
+      });
+    }
+
+    if (Array.isArray(referenceImages)) {
+      for (const ref of referenceImages.slice(0, 6)) {
+        if (ref && typeof ref.base64 === 'string') {
+          const cleanRef = ref.base64.includes(',') ? ref.base64.split(',')[1] : ref.base64;
+          if (cleanRef && checkBase64BinaryLimit(cleanRef).ok) {
+            inputParts.push({
+              type: 'image',
+              mime_type: ['image/jpeg', 'image/png', 'image/webp'].includes(ref.mimeType) ? ref.mimeType : 'image/jpeg',
+              data: cleanRef,
+            });
+          }
+        }
+      }
+    }
+
+    inputParts.push({ type: 'text', text: `${artDirection}\n\nSCENE: ${cleanPrompt}` });
+
+    const interaction = await mediaAi.interactions.create({
+      model: 'gemini-omni-1.2-flash',
+      input: inputParts as unknown as string,
+      store: true,
+      ...(typeof previousInteractionId === 'string' && previousInteractionId.trim()
+        ? { previous_interaction_id: previousInteractionId.trim() }
+        : {}),
+      response_format: {
+        type: 'video',
+        aspect_ratio: safeAspect,
+        duration: safeDuration,
+        resolution: safeRes,
+      } as unknown as Record<string, unknown>,
+    });
+
+    const outVideo = (interaction as unknown as {
+      output_video?: { data?: string; mime_type?: string; uri?: string };
+      id?: string;
+    });
+    const videoBase64 = outVideo.output_video?.data || '';
+    if (!videoBase64) {
+      res.status(502).json({ error: 'Video model returned no video output. Please try a simpler prompt.' });
+      return;
+    }
+
+    res.json({
+      interactionId: outVideo.id || '',
+      videoBase64,
+      mimeType: outVideo.output_video?.mime_type || 'video/mp4',
+      mode: is3D ? '3d' : '2d',
+      style: String(style),
+      aspectRatio: safeAspect,
+      duration: safeDuration,
+      resolution: safeRes,
+      modelUsed: 'gemini-omni-1.2-flash',
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('not found') || msg.includes('PERMISSION_DENIED') || msg.includes('403') || msg.includes('billing') || msg.includes('paid')) {
+      res.status(402).json({
+        error: 'AI Video Generation (gemini-omni-1.2-flash) requires a paid Gemini API key with billing enabled. Your credits were automatically refunded.',
+        code: 'PAID_API_REQUIRED',
+      });
+      return;
+    }
+    handleGeminiError(res, err, 'Could not generate video right now. Your credits were refunded.');
+  }
+});
+
 // 1. AI Tutor, Voice Tutor, Doubt Solver & Homework Helper Chat (Multilingual + Source-Grounded)
-app.post('/api/ai/tutor', aiRateLimiter, async (req, res) => {
+app.post('/api/ai/tutor', aiRateLimiter, requireCredits((req) => {
+  const m = String(req.body?.mode || 'tutor');
+  if (m === 'voice') return 'voice-tutor';
+  if (m === 'doubt') return 'doubt-solver';
+  if (m === 'homework') return 'homework-helper';
+  return 'ai-tutor';
+}), async (req, res) => {
   try {
     const {
       message,
@@ -596,7 +1237,12 @@ app.post('/api/ai/tutor', aiRateLimiter, async (req, res) => {
 });
 
 // 1b. Unified Smart Tool endpoint (Smart Summarizer & AI Notes Generator, Multilingual + Source-Grounded)
-app.post('/api/ai/smart-tool', aiRateLimiter, async (req, res) => {
+app.post('/api/ai/smart-tool', aiRateLimiter, requireCredits((req) => {
+  const t = String(req.body?.tool || 'summarize');
+  if (t === 'notes') return 'notes-generator';
+  if (t === 'mindmap') return 'mind-map';
+  return 'smart-summarizer';
+}), async (req, res) => {
   try {
     const {
       tool = 'summarize',
@@ -675,7 +1321,7 @@ app.post('/api/ai/smart-tool', aiRateLimiter, async (req, res) => {
 });
 
 // 2. Notes to Quiz
-app.post('/api/ai/notes-to-quiz', aiRateLimiter, async (req, res) => {
+app.post('/api/ai/notes-to-quiz', aiRateLimiter, requireCredits('notes-to-quiz'), async (req, res) => {
   try {
     const { notes, difficulty = 'medium', questionCount = 6, types = ['mcq', 'true_false', 'short_answer'], gradeLevel = 8, language = 'en' } = req.body ?? {};
     if (typeof notes !== 'string' || notes.trim().length < 20) {
@@ -734,7 +1380,7 @@ app.post('/api/ai/notes-to-quiz', aiRateLimiter, async (req, res) => {
 });
 
 // 3. Document Upload & Chapter Analysis (supports chunked extracted text OR bounded inline PDF)
-app.post('/api/ai/pdf-analyze', aiRateLimiter, async (req, res) => {
+app.post('/api/ai/pdf-analyze', aiRateLimiter, requireCredits('pdf-upload'), async (req, res) => {
   try {
     const {
       base64Data,
@@ -869,7 +1515,7 @@ app.post('/api/ai/pdf-analyze', aiRateLimiter, async (req, res) => {
 });
 
 // 4. Custom Mock Exam Generator
-app.post('/api/ai/exam-generate', aiRateLimiter, async (req, res) => {
+app.post('/api/ai/exam-generate', aiRateLimiter, requireCredits('mock-exams'), async (req, res) => {
   try {
     const { gradeLevel = 10, subject = 'Mathematics', topic = 'General Revision', questionCount = 8, difficulty = 'medium', language = 'en' } = req.body ?? {};
     const count = Math.min(15, Math.max(4, Number(questionCount) || 8));
@@ -921,7 +1567,7 @@ app.post('/api/ai/exam-generate', aiRateLimiter, async (req, res) => {
 });
 
 // 5. AI Answer Checker
-app.post('/api/ai/answer-check', aiRateLimiter, async (req, res) => {
+app.post('/api/ai/answer-check', aiRateLimiter, requireCredits('answer-checker'), async (req, res) => {
   try {
     const { question, studentAnswer, subject = 'General', gradeLevel = 8, language = 'en' } = req.body ?? {};
     if (typeof question !== 'string' || !question.trim() || typeof studentAnswer !== 'string' || !studentAnswer.trim()) {
@@ -967,7 +1613,7 @@ app.post('/api/ai/answer-check', aiRateLimiter, async (req, res) => {
 });
 
 // 6. Handwriting Recognition (OCR via Gemini Multimodal Vision)
-app.post('/api/ai/ocr-handwriting', aiRateLimiter, async (req, res) => {
+app.post('/api/ai/ocr-handwriting', aiRateLimiter, requireCredits('handwriting'), async (req, res) => {
   try {
     const { base64Data, mimeType = 'image/jpeg', gradeLevel = 8, language = 'en' } = req.body ?? {};
     if (typeof base64Data !== 'string' || !base64Data.trim()) {
@@ -999,7 +1645,7 @@ app.post('/api/ai/ocr-handwriting', aiRateLimiter, async (req, res) => {
           text: `Carefully transcribe all handwritten text, equations, and headings from this image. Then organize the content into clean structured study notes and create 4 practice quiz questions suitable for a Class ${clampedGrade} student.`,
         },
       ],
-      system_instruction: `Be faithful to what is visibly written in the image in extractedText (no emojis there). If any word is unclear, mark it with [unclear]. Add a few helpful emojis (like 📝, 💡, ✨) inside structuredNotes and quiz answers to make revision friendly. ${languageDirective(language)}`,
+      system_instruction: `For extractedText: transcribe EVERY visible word verbatim in the EXACT original language and script shown in the image (English, Hindi, Kannada, Urdu, Marathi, Telugu, Tamil, Hinglish in Latin letters, etc.). Do NOT translate extractedText, do NOT add emojis, and do NOT omit any text. Preserve headings, paragraphs, numbered questions, and math equations in original order. Mark unreadable words with [unclear]. Add a few helpful emojis (like 📝, 💡, ✨) only inside structuredNotes and quiz answers. ${languageDirective(language)}`,
       generation_config: { thinking_level: 'minimal' },
       store: false,
       response_format: {
@@ -1039,8 +1685,103 @@ app.post('/api/ai/ocr-handwriting', aiRateLimiter, async (req, res) => {
   }
 });
 
+// 6b. Dedicated Automatic Image-to-Text OCR (preserves original language, equations, order & formatting)
+app.post('/api/ai/extract-image-text', aiRateLimiter, requireCredits('ocr-extract'), async (req, res) => {
+  try {
+    const { base64Data, mimeType = 'image/jpeg', fileName = 'image' } = req.body ?? {};
+    if (typeof base64Data !== 'string' || !base64Data.trim()) {
+      res.status(400).json({ error: 'Please upload a valid image (JPG, JPEG, PNG, or WEBP).' });
+      return;
+    }
+    const cleanBase64 = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
+    const validMime = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'].includes(String(mimeType).toLowerCase())
+      ? (String(mimeType).toLowerCase() === 'image/jpg' ? 'image/jpeg' : String(mimeType).toLowerCase())
+      : 'image/jpeg';
+
+    const imgSizeCheck = checkBase64BinaryLimit(cleanBase64);
+    if (!imgSizeCheck.ok) {
+      res.status(413).json({
+        error: `Image payload is ${imgSizeCheck.binaryMb} MB, exceeding the ${imgSizeCheck.maxMb} MB inline limit on ${HOSTING_PROFILE}. Compress or crop the image and try again.`,
+      });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      input: [
+        {
+          type: 'image',
+          mime_type: validMime,
+          data: cleanBase64,
+        },
+        {
+          type: 'text',
+          text: `Perform exact verbatim OCR on this image ("${String(fileName).slice(0, 120)}"). Extract EVERY readable printed word, handwritten word, heading, paragraph, bullet point, table cell, numbered question (1., 2., Q1., (a), etc.), and mathematical equation in exact reading order. Preserve the original language and script (English, Hindi, Kannada, Urdu, Marathi, Telugu, Tamil, or Hinglish written in English letters). DO NOT translate, DO NOT summarize, DO NOT invent missing words.`,
+        },
+      ],
+      system_instruction: `You are a high-accuracy multilingual OCR engine.
+Rules:
+1. Extract ALL readable text verbatim in extractedText. Never omit lines, footnotes, headers, options (A/B/C/D), or numbered questions.
+2. Preserve original language and script exactly (English, Hindi Devanagari, Kannada, Urdu, Marathi Devanagari, Telugu, Tamil, Hinglish written in Latin letters). NEVER translate unless explicitly asked.
+3. Preserve original paragraph breaks, heading structure, line order, and list numbering.
+4. Transcribe math equations faithfully using clear Unicode/plain notation (e.g., x^2 + 2x + 1 = 0, √, ÷, ×, ≤, ≥, π, θ, fractions like (a+b)/c).
+5. If any word/symbol is smudged, blurry, or illegible, write [unclear] in its exact spot and set hasUnclear to true with a brief helpful warning.
+6. If the image contains NO readable text at all (blank, too dark, extremely blurry), leave extractedText empty and explain why in warning.
+7. Never add emojis, commentary, or introductory phrases inside extractedText.`,
+      generation_config: { thinking_level: 'minimal' },
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            extractedText: { type: 'string' },
+            detectedLanguage: { type: 'string' },
+            hasUnclear: { type: 'boolean' },
+            warning: { type: 'string' },
+          },
+          required: ['extractedText', 'detectedLanguage', 'hasUnclear'],
+        },
+      },
+    });
+
+    const parsed = safeParseJson<{
+      extractedText?: string;
+      detectedLanguage?: string;
+      hasUnclear?: boolean;
+      warning?: string;
+    } | null>(interaction.output_text, null);
+
+    if (!parsed || typeof parsed !== 'object') {
+      res.status(502).json({ error: 'Could not extract text from this image. Please try a clearer, well-lit photo.' });
+      return;
+    }
+
+    const extractedText = String(parsed.extractedText || '').trim();
+    const hasUnclear = Boolean(parsed.hasUnclear) || extractedText.includes('[unclear]');
+    const warning = String(parsed.warning || '').trim() || (
+      !extractedText
+        ? 'No readable text was detected. Try taking a brighter, sharper photo cropped closely around the text.'
+        : hasUnclear
+          ? 'Some words were unclear and marked as [unclear]. Please review and edit them if needed.'
+          : ''
+    );
+
+    res.json({
+      extractedText,
+      detectedLanguage: String(parsed.detectedLanguage || 'Unknown').trim(),
+      hasUnclear,
+      warning: warning || undefined,
+    });
+  } catch (err) {
+    handleGeminiError(res, err, 'Automatic text extraction failed. Please try a clearer photo.');
+  }
+});
+
 // 7. Multilingual Translation
-app.post('/api/ai/translate', aiRateLimiter, async (req, res) => {
+app.post('/api/ai/translate', aiRateLimiter, requireCredits('multilingual'), async (req, res) => {
   try {
     const { text, targetLanguage = 'hi', sourceLanguage = 'auto' } = req.body ?? {};
     if (typeof text !== 'string' || !text.trim()) {
@@ -1068,7 +1809,7 @@ app.post('/api/ai/translate', aiRateLimiter, async (req, res) => {
 });
 
 // 8. English Speaking Practice Coach
-app.post('/api/ai/english-coach', aiRateLimiter, async (req, res) => {
+app.post('/api/ai/english-coach', aiRateLimiter, requireCredits('english-speaking'), async (req, res) => {
   try {
     const { mode = 'conversation', prompt = '', userText = '', gradeLevel = 8 } = req.body ?? {};
     if (typeof userText !== 'string' || !userText.trim()) {
@@ -1112,7 +1853,7 @@ app.post('/api/ai/english-coach', aiRateLimiter, async (req, res) => {
 });
 
 // 9. Coding Hint & Explanation
-app.post('/api/ai/coding-hint', aiRateLimiter, async (req, res) => {
+app.post('/api/ai/coding-hint', aiRateLimiter, requireCredits('coding-practice'), async (req, res) => {
   try {
     const { language = 'javascript', challenge = '', code = '', testSummary = '' } = req.body ?? {};
     const ai = getGeminiClient();
@@ -1130,7 +1871,7 @@ app.post('/api/ai/coding-hint', aiRateLimiter, async (req, res) => {
 });
 
 // 10. Isolated Python Test Evaluator (no shell execution — structured grading)
-app.post('/api/ai/python-check', aiRateLimiter, async (req, res) => {
+app.post('/api/ai/python-check', aiRateLimiter, requireCredits('coding-practice'), async (req, res) => {
   try {
     const { code = '', tests = [], challenge = '' } = req.body ?? {};
     if (typeof code !== 'string' || !code.trim()) {
@@ -1186,7 +1927,7 @@ app.post('/api/ai/python-check', aiRateLimiter, async (req, res) => {
 // ============================================================================
 
 // N1. Extract & Summarize a Source (Text, PDF, Image OCR, URL, or Audio)
-app.post('/api/notebook/extract-source', aiRateLimiter, async (req, res) => {
+app.post('/api/notebook/extract-source', aiRateLimiter, requireCredits('notebook-source'), async (req, res) => {
   try {
     const {
       kind = 'text',
@@ -1297,10 +2038,10 @@ app.post('/api/notebook/extract-source', aiRateLimiter, async (req, res) => {
           { type: 'image', mime_type: validMime, data: cleanBase64 },
           {
             type: 'text',
-            text: 'Transcribe all visible text, headings, labels, equations, and key diagram details from this image accurately for use as a notebook source.',
+            text: 'Perform exact verbatim OCR: transcribe EVERY visible printed word, handwritten word, heading, paragraph, numbered question, table cell, equation, label, and diagram detail from this image in exact reading order. Preserve the original language and script (English, Hindi, Kannada, Urdu, Marathi, Telugu, Tamil, or Hinglish). Do NOT translate or omit text.',
           },
         ],
-        system_instruction: 'Be faithful to what is visibly present. Mark unreadable text with [unclear].',
+        system_instruction: 'Transcribe verbatim in the EXACT original language and script shown in the image. Never translate or summarize. Preserve paragraph breaks, headings, math equations, and question numbering. Mark unreadable text with [unclear].',
         generation_config: { thinking_level: 'minimal' },
         store: false,
       });
@@ -1383,7 +2124,7 @@ app.post('/api/notebook/extract-source', aiRateLimiter, async (req, res) => {
 });
 
 // N2. Discover Web Sources via Google Search Grounding
-app.post('/api/notebook/discover-sources', aiRateLimiter, async (req, res) => {
+app.post('/api/notebook/discover-sources', aiRateLimiter, requireCredits('notebook-discover'), async (req, res) => {
   try {
     const { query = '', language = 'en' } = req.body ?? {};
     const q = String(query || '').trim().slice(0, 300);
@@ -1431,7 +2172,7 @@ app.post('/api/notebook/discover-sources', aiRateLimiter, async (req, res) => {
 });
 
 // N3. Notebook Guide (Executive Summary + Suggested Starter Questions)
-app.post('/api/notebook/guide', aiRateLimiter, async (req, res) => {
+app.post('/api/notebook/guide', aiRateLimiter, requireCredits('notebook-guide'), async (req, res) => {
   try {
     const { sources = [], language = 'en' } = req.body ?? {};
     const { contextText, cleanSources } = buildGroundedContext(sources);
@@ -1472,7 +2213,7 @@ app.post('/api/notebook/guide', aiRateLimiter, async (req, res) => {
 });
 
 // N4. Source-Grounded Notebook Chat with Clickable Inline Citations [1], [2]
-app.post('/api/notebook/chat', aiRateLimiter, async (req, res) => {
+app.post('/api/notebook/chat', aiRateLimiter, requireCredits('notebook-chat'), async (req, res) => {
   try {
     const {
       message = '',
@@ -1584,7 +2325,7 @@ app.post('/api/notebook/chat', aiRateLimiter, async (req, res) => {
 });
 
 // N5. Studio Artifact Generators (Study Guide, Briefing Doc, FAQ, Timeline, Data Table, Mind Map, Flashcards, Quiz)
-app.post('/api/notebook/studio', aiRateLimiter, async (req, res) => {
+app.post('/api/notebook/studio', aiRateLimiter, requireCredits('notebook-studio'), async (req, res) => {
   try {
     const { type = 'study_guide', sources = [], customPrompt = '', language = 'en', count } = req.body ?? {};
     const { contextText, cleanSources } = buildGroundedContext(sources);
@@ -1811,7 +2552,7 @@ app.post('/api/notebook/studio', aiRateLimiter, async (req, res) => {
 });
 
 // N6. Audio Overview — Real 2-Host Podcast Script + Dual-Speaker TTS WAV (gemini-3.8-flash-tts)
-app.post('/api/notebook/audio-overview', aiRateLimiter, async (req, res) => {
+app.post('/api/notebook/audio-overview', aiRateLimiter, requireCredits('audio-overview'), async (req, res) => {
   try {
     const { sources = [], focusPrompt = '', length = 'short', language = 'en' } = req.body ?? {};
     const { contextText, cleanSources } = buildGroundedContext(sources);
@@ -1922,7 +2663,7 @@ app.post('/api/notebook/audio-overview', aiRateLimiter, async (req, res) => {
 });
 
 // N7. Interactive Audio Overview Q&A ("Join the conversation")
-app.post('/api/notebook/audio-qa', aiRateLimiter, async (req, res) => {
+app.post('/api/notebook/audio-qa', aiRateLimiter, requireCredits('audio-qa'), async (req, res) => {
   try {
     const { question = '', sources = [], language = 'en' } = req.body ?? {};
     const q = String(question || '').trim().slice(0, 1000);

@@ -28,6 +28,7 @@ import { FEATURE_SQUIRCLE_GRADIENTS } from './FeatureSquircleDock';
 import { PWAInstallButton } from './PWAControls';
 import { BesideNotebookPanel, SaveToNotebookButton } from './notebook/SaveToNotebookUI';
 import { StudyFileUploadButton, type ExtractedStudyFile } from './FileUploadButton';
+import { CreditHeaderBadge } from './CreditWidget';
 import type { AppRoute, LanguageCode } from '../types/studyverse';
 
 const COLLAPSE_KEY = 'sv_sidebar_collapsed';
@@ -460,6 +461,8 @@ export const AppShell: React.FC<{ children: React.ReactNode; fullHeight?: boolea
                 </button>
               </>
             )}
+
+            <CreditHeaderBadge />
 
             <PWAInstallButton compact />
 

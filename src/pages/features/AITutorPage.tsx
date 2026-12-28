@@ -6,7 +6,6 @@ import {
   FileText,
   Globe,
   History,
-  Loader2,
   Mic,
   MicOff,
   Paperclip,
@@ -30,8 +29,9 @@ import {
   LANGUAGE_OPTIONS,
 } from '../../lib/multilingual';
 import { MarkdownView } from '../../components/MarkdownView';
-import { StudyverseSpinner } from '../../components/Brand';
+import { CursorClickLoader, StudyverseSpinner } from '../../components/Brand';
 import { SaveToNotebookButton } from '../../components/notebook/SaveToNotebookUI';
+import { ImageToTextBar } from '../../components/ImageToTextBar';
 import { useNotebookBridge } from '../../context/NotebookBridgeContext';
 import type { LanguageCode } from '../../types/studyverse';
 
@@ -754,7 +754,24 @@ export const AITutorPage: React.FC<{ voiceMode?: boolean; mode?: TutorMode }> = 
           className="hidden"
           onChange={(e) => void handleFileUpload(e)}
         />
-        <div className="flex items-center gap-2">
+        <ImageToTextBar
+          compact
+          currentText={input}
+          buttonLabel="Upload Image (Auto OCR)"
+          onExtractedText={(text, meta) => {
+            setError('');
+            setAttachedSource({ title: meta.fileName, content: text });
+            setInput((prev) => (prev.trim() ? `${prev}\n\n${text}` : text));
+            setSavedNotice(`Extracted text from "${meta.fileName}" and pasted into your message box.`);
+            setTimeout(() => setSavedNotice(''), 4000);
+          }}
+          onClearText={() => {
+            setInput('');
+            setAttachedSource(null);
+          }}
+          onError={(msg) => setError(msg)}
+        />
+        <div className="flex items-end gap-2">
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
@@ -763,7 +780,7 @@ export const AITutorPage: React.FC<{ voiceMode?: boolean; mode?: TutorMode }> = 
             title="Upload PDF, image, note, or audio source"
             aria-label="Upload file"
           >
-            {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Paperclip className="w-4 h-4" />}
+            {uploading ? <CursorClickLoader size="xs" /> : <Paperclip className="w-4 h-4" />}
           </button>
 
           <button
@@ -780,12 +797,18 @@ export const AITutorPage: React.FC<{ voiceMode?: boolean; mode?: TutorMode }> = 
             {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
           </button>
 
-          <input
-            type="text"
+          <textarea
+            rows={input.includes('\n') || input.length > 80 ? 3 : 1}
             value={input}
             onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                void sendMessage();
+              }
+            }}
             placeholder={listening ? 'Listening...' : meta.placeholder}
-            className="flex-1 bg-transparent px-2 py-2 text-sm text-[#10152B] dark:text-white focus:outline-none min-w-0"
+            className="flex-1 bg-transparent px-2 py-2 text-sm text-[#10152B] dark:text-white focus:outline-none min-w-0 resize-none max-h-40"
           />
 
           <button

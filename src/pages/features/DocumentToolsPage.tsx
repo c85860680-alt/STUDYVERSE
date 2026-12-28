@@ -16,6 +16,7 @@ import {
 import { StudyverseSpinner } from '../../components/Brand';
 import { MarkdownView } from '../../components/MarkdownView';
 import { SaveToNotebookButton } from '../../components/notebook/SaveToNotebookUI';
+import { ImageToTextBar } from '../../components/ImageToTextBar';
 
 interface PdfResult {
   title: string;
@@ -105,6 +106,11 @@ export const DocumentToolsPage: React.FC<{ mode: 'pdf' | 'ocr' }> = ({ mode }) =
           language,
         });
         setOcrResult(data);
+        if (data.extractedText) {
+          setManualText(data.extractedText);
+          setManualTitle(file.name.replace(/\.[^.]+$/, ''));
+          setShowManual(true);
+        }
         setMetaNote(
           compressed.wasCompressed
             ? `Auto-compressed from ${formatBytes(compressed.originalBytes)} to ${formatBytes(compressed.compressedBytes)} before OCR`
@@ -256,6 +262,18 @@ export const DocumentToolsPage: React.FC<{ mode: 'pdf' | 'ocr' }> = ({ mode }) =
 
         {showManual && (
           <form onSubmit={(e) => void handleManualSubmit(e)} className="mt-4 space-y-3 rounded-2xl bg-[#F5F6FC] dark:bg-[#0B0F21] p-4 border border-[#E4E7F5] dark:border-[#222B52]">
+            <ImageToTextBar
+              compact
+              currentText={manualText}
+              buttonLabel="Upload Image (Auto OCR)"
+              onExtractedText={(text, meta) => {
+                setError('');
+                setManualText(text);
+                if (!manualTitle.trim()) setManualTitle(meta.fileName.replace(/\.[^.]+$/, ''));
+              }}
+              onClearText={() => setManualText('')}
+              onError={(msg) => setError(msg)}
+            />
             <input
               type="text"
               value={manualTitle}

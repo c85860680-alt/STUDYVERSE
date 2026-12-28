@@ -14,6 +14,8 @@ import {
   GitBranch,
   GraduationCap,
   HelpCircle,
+  Image,
+  Clapperboard,
   Languages,
   Layers,
   MessageSquare,
@@ -61,6 +63,8 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   Timer,
   Trophy,
   Volume2,
+  Image,
+  Clapperboard,
 };
 
 export const FeatureIcon: React.FC<{ name: string; className?: string }> = ({ name, className = 'w-5 h-5' }) => {

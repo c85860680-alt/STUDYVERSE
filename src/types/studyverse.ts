@@ -45,7 +45,9 @@ export type FeatureId =
   | 'homework-helper'
   | 'text-to-speech'
   | 'notes-generator'
-  | 'gamification';
+  | 'gamification'
+  | 'photo-studio'
+  | 'video-studio';
 
 export type AppRoute =
   | 'landing'

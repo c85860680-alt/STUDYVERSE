@@ -34,6 +34,8 @@ export const FEATURE_SQUIRCLE_GRADIENTS: Record<FeatureId, string> = {
   'text-to-speech': 'from-[#FF914D] via-[#F59E0B] to-[#E83E8C] shadow-[#FF914D]/30',
   'notes-generator': 'from-[#19B8A6] via-[#06B6D4] to-[#3978F6] shadow-[#19B8A6]/30',
   gamification: 'from-[#F59E0B] via-[#FF914D] to-[#E83E8C] shadow-[#FF914D]/30',
+  'photo-studio': 'from-[#E83E8C] via-[#A855F7] to-[#7047EB] shadow-[#E83E8C]/30',
+  'video-studio': 'from-[#3978F6] via-[#7047EB] to-[#E83E8C] shadow-[#3978F6]/30',
 };
 
 const SHORT_LABELS: Record<FeatureId, string> = {
@@ -66,6 +68,8 @@ const SHORT_LABELS: Record<FeatureId, string> = {
   'text-to-speech': 'Speech',
   'notes-generator': 'AI Notes',
   gamification: 'XP & Badges',
+  'photo-studio': 'AI Photo',
+  'video-studio': 'AI Video',
 };
 
 interface FeatureSquircleGridProps {

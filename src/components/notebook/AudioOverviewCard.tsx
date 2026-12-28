@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Download,
   Headphones,
-  Loader2,
   MessageCircle,
   Pause,
   Play,
@@ -13,6 +12,7 @@ import {
 import { apiPost } from '../../lib/api';
 import { processStudyFile } from '../../lib/documentProcessor';
 import { makeNotebookId } from '../../lib/notebookStore';
+import { CursorClickLoader } from '../Brand';
 import type { LanguageCode } from '../../types/studyverse';
 import type { AudioDialogueLine, AudioOverviewData, NotebookSource, SourceType } from '../../types/notebook';
 
@@ -262,7 +262,7 @@ export const AudioOverviewCard: React.FC<AudioOverviewCardProps> = ({
           onClick={handleGenerate}
           className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-white sv-gradient-bg hover:opacity-95 disabled:opacity-50 cursor-pointer shadow-sm"
         >
-          {generating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+          {generating ? <CursorClickLoader size="xs" tone="light" /> : <Sparkles className="w-3.5 h-3.5" />}
           {generating ? (uploadStatus || 'Recording...') : overview ? 'Regenerate' : 'Generate'}
         </button>
       </div>
@@ -404,7 +404,7 @@ export const AudioOverviewCard: React.FC<AudioOverviewCardProps> = ({
                 className="p-1.5 rounded-lg sv-guest-btn text-white disabled:opacity-50 cursor-pointer shrink-0"
                 title="Ask hosts"
               >
-                {qaBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                {qaBusy ? <CursorClickLoader size="xs" tone="light" /> : <Send className="w-3.5 h-3.5" />}
               </button>
             </div>
             {qaReplies.slice(0, 2).map((rep, ri) => (

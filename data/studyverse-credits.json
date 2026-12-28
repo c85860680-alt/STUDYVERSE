@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "users": {},
+  "user_credits": {},
+  "credit_transactions": [],
+  "guest_account": {
+    "active": false,
+    "guestId": "guest_singleton",
+    "sessionTokenHash": "",
+    "displayName": "HTTP Guest",
+    "balance": 50,
+    "startingCredits": 50,
+    "totalConsumed": 0,
+    "lastResetAt": 1798466246570,
+    "nextResetEligibleAt": 1798509446570,
+    "createdAt": 1798466246570,
+    "lastActiveAt": 1798466246623,
+    "updatedAt": 1798466246626
+  },
+  "guest_usage": [],
+  "admin_settings": {
+    "defaultRegisteredCredits": 500,
+    "guestStartingCredits": 50,
+    "guestResetIntervalHours": 12,
+    "guestEnabled": true,
+    "guestAllowedFeatures": [
+      "ai-tutor",
+      "doubt-solver",
+      "homework-helper",
+      "notes-generator",
+      "notes-to-quiz",
+      "smart-summarizer"
+    ],
+    "guestFeatureLimits": {
+      "ai-tutor": 10,
+      "doubt-solver": 10,
+      "homework-helper": 10,
+      "notes-generator": 5,
+      "notes-to-quiz": 5,
+      "smart-summarizer": 5
+    },
+    "announcement": "",
+    "updatedAt": 1798466246570,
+    "updatedBy": "system"
+  },
+  "feature_credit_costs": {
+    "ai-tutor": 2,
+    "doubt-solver": 2,
+    "homework-helper": 2,
+    "voice-tutor": 3,
+    "notes-generator": 3,
+    "smart-summarizer": 3,
+    "mind-map": 4,
+    "notes-to-quiz": 4,
+    "mock-exams": 6,
+    "answer-checker": 3,
+    "pdf-upload": 5,
+    "ocr-extract": 3,
+    "handwriting": 3,
+    "multilingual": 2,
+    "english-speaking": 2,
+    "coding-practice": 2,
+    "notebook-source": 4,
+    "notebook-discover": 3,
+    "notebook-guide": 2,
+    "notebook-chat": 2,
+    "notebook-studio": 4,
+    "audio-overview": 8,
+    "audio-qa": 3,
+    "photo-studio": 10,
+    "video-studio": 25
+  }
+}

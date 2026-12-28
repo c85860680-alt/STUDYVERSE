@@ -45,10 +45,37 @@ const NOTEBOOK_FEATURES = [
 
 export const LandingPage: React.FC = () => {
   const { setRoute, theme, toggleTheme, continueAsGuest, profile } = useApp();
+  const [guestError, setGuestError] = React.useState('');
+
+  const handleGuestStart = () => {
+    setGuestError('');
+    void continueAsGuest('Guest Learner', 10, 'student', 'dashboard').catch((err) => {
+      setGuestError(err instanceof Error ? err.message : 'Guest account slot is unavailable right now.');
+    });
+  };
 
   return (
     <div id="home" className="min-h-screen bg-[#F5F6FC] dark:bg-[#0B0F21] text-[#10152B] dark:text-[#F5F6FC]">
       <div className="sv-top-stripe h-1 w-full sticky top-0 z-50" />
+      {guestError && (
+        <div className="bg-rose-600 text-white text-xs font-semibold px-4 py-2.5 text-center flex items-center justify-center gap-3">
+          <span>{guestError}</span>
+          <button
+            type="button"
+            onClick={() => setRoute('auth')}
+            className="underline font-extrabold cursor-pointer"
+          >
+            Sign In Instead
+          </button>
+          <button
+            type="button"
+            onClick={() => setGuestError('')}
+            className="opacity-80 hover:opacity-100 cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+      )}
       <header className="sticky top-1 z-40 h-18 bg-white/92 dark:bg-[#0B0F21]/92 backdrop-blur-md border-b border-[#E4E7F5] dark:border-[#222B52]">
         <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4">
           <a href="#home" className="whitespace-nowrap shrink-0">
@@ -70,7 +97,7 @@ export const LandingPage: React.FC = () => {
               {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-[#7047EB]" />}
             </button>
             <button
-              onClick={() => continueAsGuest('Guest Learner', 10, 'student', 'dashboard')}
+              onClick={handleGuestStart}
               className="hidden sm:inline-flex items-center rounded-xl px-3.5 py-2 text-sm font-bold text-white sv-guest-btn hover:opacity-95 transition cursor-pointer shadow-sm whitespace-nowrap"
             >
               Continue as Guest
@@ -108,7 +135,7 @@ export const LandingPage: React.FC = () => {
                 <ArrowRight className="w-4 h-4" />
               </button>
               <button
-                onClick={() => continueAsGuest('Guest Learner', 10, 'student', 'dashboard')}
+                onClick={handleGuestStart}
                 className="inline-flex items-center gap-2 rounded-xl px-6 py-3 text-sm font-bold text-white sv-guest-btn hover:opacity-95 shadow-md cursor-pointer"
               >
                 Continue as Guest
@@ -174,7 +201,7 @@ export const LandingPage: React.FC = () => {
               <button
                 key={feat.label}
                 type="button"
-                onClick={() => continueAsGuest('Guest Learner', 10, 'student', 'dashboard')}
+                onClick={handleGuestStart}
                 className="group aspect-square w-full rounded-2xl p-4 flex flex-col items-center justify-center gap-3 text-center border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC]/70 dark:bg-[#0B0F21]/75 hover:border-[#7047EB]/55 hover:bg-white dark:hover:bg-[#172042] hover:shadow-md hover:-translate-y-0.5 transition-all cursor-pointer"
                 title={feat.desc}
               >

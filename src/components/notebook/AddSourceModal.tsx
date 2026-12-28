@@ -5,7 +5,6 @@ import {
   Headphones,
   Image as ImageIcon,
   Link2,
-  Loader2,
   Plus,
   Search,
   Upload,
@@ -14,6 +13,8 @@ import {
 import { apiPost } from '../../lib/api';
 import { processStudyFile, type UploadProgress } from '../../lib/documentProcessor';
 import { makeNotebookId } from '../../lib/notebookStore';
+import { ImageToTextBar } from '../ImageToTextBar';
+import { CursorClickLoader } from '../Brand';
 import type { LanguageCode } from '../../types/studyverse';
 import type { NotebookSource, SourceType } from '../../types/notebook';
 
@@ -235,7 +236,9 @@ export const AddSourceModal: React.FC<AddSourceModalProps> = ({
             <label className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#7047EB]/40 bg-[#F5F6FC] dark:bg-[#0B0F21] p-10 text-center cursor-pointer hover:border-[#7047EB] transition">
               {busy ? (
                 <div className="w-full max-w-xs">
-                  <Loader2 className="w-9 h-9 text-[#7047EB] animate-spin mb-3 mx-auto" />
+                  <div className="mb-4 flex justify-center">
+                    <CursorClickLoader size="md" />
+                  </div>
                   <p className="text-sm font-bold text-[#10152B] dark:text-white">
                     {progress?.message || 'Extracting & building Source Guide...'}
                   </p>
@@ -307,7 +310,7 @@ export const AddSourceModal: React.FC<AddSourceModalProps> = ({
                 disabled={busy}
                 className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-white sv-gradient-bg hover:opacity-95 disabled:opacity-60 cursor-pointer"
               >
-                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+                {busy ? <CursorClickLoader size="xs" tone="light" /> : <Plus className="w-4 h-4" />}
                 {busy ? 'Reading webpage...' : 'Insert Website Source'}
               </button>
             </form>
@@ -325,13 +328,25 @@ export const AddSourceModal: React.FC<AddSourceModalProps> = ({
                   className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] px-4 py-2.5 text-sm text-[#10152B] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#7047EB]"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">Paste Text Content</label>
+              <div className="space-y-2">
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">Paste Text Content</label>
+                <ImageToTextBar
+                  compact
+                  currentText={textContent}
+                  buttonLabel="Upload Image (Auto OCR)"
+                  onExtractedText={(text, meta) => {
+                    setError('');
+                    setTextContent(text);
+                    if (!title.trim()) setTitle(meta.fileName.replace(/\.[^.]+$/, ''));
+                  }}
+                  onClearText={() => setTextContent('')}
+                  onError={(msg) => setError(msg)}
+                />
                 <textarea
                   rows={7}
                   value={textContent}
                   onChange={(e) => setTextContent(e.target.value)}
-                  placeholder="Paste notes, textbook excerpts, research articles, or transcripts here..."
+                  placeholder="Paste notes, drop a photo above to auto-fill text, or insert textbook excerpts..."
                   className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] px-4 py-3 text-sm text-[#10152B] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#7047EB]"
                   required
                 />
@@ -341,7 +356,7 @@ export const AddSourceModal: React.FC<AddSourceModalProps> = ({
                 disabled={busy}
                 className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-white sv-gradient-bg hover:opacity-95 disabled:opacity-60 cursor-pointer"
               >
-                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+                {busy ? <CursorClickLoader size="xs" tone="light" /> : <Plus className="w-4 h-4" />}
                 {busy ? 'Adding source...' : 'Insert Text Source'}
               </button>
             </form>
@@ -365,7 +380,7 @@ export const AddSourceModal: React.FC<AddSourceModalProps> = ({
                   disabled={busy}
                   className="rounded-xl px-4 py-2.5 text-sm font-bold text-white sv-guest-btn hover:opacity-95 disabled:opacity-60 cursor-pointer shrink-0"
                 >
-                  {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Discover'}
+                  {busy ? <CursorClickLoader size="xs" tone="light" /> : 'Discover'}
                 </button>
               </form>
 
@@ -399,7 +414,7 @@ export const AddSourceModal: React.FC<AddSourceModalProps> = ({
                           onClick={() => void importDiscovered(src)}
                           className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold text-white sv-gradient-bg hover:opacity-95 disabled:opacity-50 cursor-pointer shrink-0"
                         >
-                          {importingUrl === src.url ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                          {importingUrl === src.url ? <CursorClickLoader size="xs" tone="light" /> : <Plus className="w-3.5 h-3.5" />}
                           Import
                         </button>
                       </div>

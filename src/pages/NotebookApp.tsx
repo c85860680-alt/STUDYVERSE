@@ -17,7 +17,6 @@ import {
   Image as ImageIcon,
   Layers,
   Link2,
-  Loader2,
   MessageSquare,
   Mic,
   MicOff,
@@ -38,6 +37,7 @@ import { useNotebookBridge } from '../context/NotebookBridgeContext';
 import { FEATURES, SIDEBAR_STUDY_FEATURES } from '../data/catalog';
 import { FeatureIcon } from '../components/FeatureIcon';
 import { FEATURE_SQUIRCLE_GRADIENTS } from '../components/FeatureSquircleDock';
+import { CursorClickLoader } from '../components/Brand';
 import { apiPost } from '../lib/api';
 import {
   CHAT_EXAMPLE_PROMPTS,
@@ -1080,7 +1080,7 @@ export const NotebookApp: React.FC = () => {
                 {chatBusy && (
                   <div className="flex justify-start">
                     <div className="rounded-2xl bg-[#F5F6FC] dark:bg-[#0B0F21] border border-[#E4E7F5] dark:border-[#222B52] px-4 py-3 flex items-center gap-2 text-xs font-semibold text-[#7047EB] dark:text-[#C4B5FD]">
-                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <CursorClickLoader size="sm" />
                       Reading {selectedSources.length} source{selectedSources.length === 1 ? '' : 's'}...
                     </div>
                   </div>
@@ -1140,7 +1140,7 @@ export const NotebookApp: React.FC = () => {
                 className="w-9 h-9 rounded-xl sv-gradient-bg text-white flex items-center justify-center shrink-0 hover:opacity-95 disabled:opacity-45 cursor-pointer shadow-xs"
                 aria-label="Send message"
               >
-                {chatBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                {chatBusy ? <CursorClickLoader size="xs" tone="light" /> : <Send className="w-4 h-4" />}
               </button>
             </div>
             {liveDetected && language === 'auto' && (

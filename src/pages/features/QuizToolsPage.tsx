@@ -6,6 +6,7 @@ import { apiPost } from '../../lib/api';
 import { StudyverseSpinner } from '../../components/Brand';
 import { SaveToNotebookButton } from '../../components/notebook/SaveToNotebookUI';
 import { StudyFileUploadButton } from '../../components/FileUploadButton';
+import { ImageToTextBar } from '../../components/ImageToTextBar';
 
 interface GeneratedQuestion {
   type?: 'mcq' | 'true_false' | 'short_answer';
@@ -283,8 +284,8 @@ export const QuizToolsPage: React.FC<{ mode: 'notes-quiz' | 'mock-exam' | 'answe
                     ))}
                   </div>
                 </div>
-                <div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">Paste Study Notes</label>
                     <StudyFileUploadButton
                       compact
@@ -298,11 +299,22 @@ export const QuizToolsPage: React.FC<{ mode: 'notes-quiz' | 'mock-exam' | 'answe
                       onError={(msg) => setError(msg)}
                     />
                   </div>
+                  <ImageToTextBar
+                    currentText={notes}
+                    buttonLabel="Upload Image (Auto OCR)"
+                    onExtractedText={(text, meta) => {
+                      setError('');
+                      setNotes(text);
+                      setTitle(meta.fileName.replace(/\.[^.]+$/, ''));
+                    }}
+                    onClearText={() => setNotes('')}
+                    onError={(msg) => setError(msg)}
+                  />
                   <textarea
                     rows={6}
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Paste your chapter notes, textbook summary, or upload a PDF/image/audio file above..."
+                    placeholder="Paste your chapter notes, textbook summary, or drop a photo above to extract text automatically..."
                     className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] p-3.5 text-sm text-[#10152B] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#7047EB]"
                     required
                   />
@@ -324,6 +336,18 @@ export const QuizToolsPage: React.FC<{ mode: 'notes-quiz' | 'mock-exam' | 'answe
                     onError={(msg) => setError(msg)}
                   />
                 </div>
+                <ImageToTextBar
+                  compact
+                  currentText={notes}
+                  buttonLabel="Upload Question Paper / Photo"
+                  onExtractedText={(text, meta) => {
+                    setError('');
+                    setTopic(meta.fileName.replace(/\.[^.]+$/, ''));
+                    setNotes(text);
+                  }}
+                  onClearText={() => setNotes('')}
+                  onError={(msg) => setError(msg)}
+                />
                 <input
                   type="text"
                   value={topic}
@@ -331,6 +355,13 @@ export const QuizToolsPage: React.FC<{ mode: 'notes-quiz' | 'mock-exam' | 'answe
                   placeholder="e.g., Quadratic Equations, Cell Division, Thermodynamics"
                   className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] px-3.5 py-2.5 text-sm text-[#10152B] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#7047EB]"
                   required
+                />
+                <textarea
+                  rows={notes ? 4 : 2}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Optional: extracted image text or pasted syllabus/chapter content appears here (editable)..."
+                  className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] p-3 text-xs text-[#10152B] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#7047EB]"
                 />
                 {notes && (
                   <div className="flex items-center justify-between gap-2 rounded-xl bg-[#7047EB]/8 dark:bg-[#7047EB]/18 px-3 py-2 text-xs text-[#7047EB] dark:text-[#C4B5FD]">

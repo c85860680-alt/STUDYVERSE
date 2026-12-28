@@ -6,7 +6,6 @@ import {
   Image as ImageIcon,
   Layers,
   Link2,
-  Loader2,
   Sparkles,
   Square,
   Upload,
@@ -15,6 +14,8 @@ import {
 import { apiPost } from '../../lib/api';
 import { processStudyFile } from '../../lib/documentProcessor';
 import { makeNotebookId } from '../../lib/notebookStore';
+import { ImageToTextBar } from '../ImageToTextBar';
+import { CursorClickLoader } from '../Brand';
 import type { LanguageCode } from '../../types/studyverse';
 import type {
   NotebookArtifact,
@@ -335,6 +336,18 @@ export const StudioGenerateModal: React.FC<StudioGenerateModalProps> = ({
 
           {mode === 'paste' && (
             <div className="space-y-3">
+              <ImageToTextBar
+                compact
+                currentText={pasteText}
+                buttonLabel="Upload Image (Auto OCR)"
+                onExtractedText={(text, meta) => {
+                  setError('');
+                  setPasteText(text);
+                  if (!pasteTitle.trim()) setPasteTitle(meta.fileName.replace(/\.[^.]+$/, ''));
+                }}
+                onClearText={() => setPasteText('')}
+                onError={(msg) => setError(msg)}
+              />
               <input
                 type="text"
                 value={pasteTitle}
@@ -346,7 +359,7 @@ export const StudioGenerateModal: React.FC<StudioGenerateModalProps> = ({
                 rows={5}
                 value={pasteText}
                 onChange={(e) => setPasteText(e.target.value)}
-                placeholder="Paste your chapter, notes, article, or transcript to analyze..."
+                placeholder="Paste your chapter, notes, or upload a photo above to auto-fill text..."
                 className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] px-3.5 py-2.5 text-xs sm:text-sm text-[#10152B] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#7047EB]"
               />
             </div>
@@ -439,7 +452,7 @@ export const StudioGenerateModal: React.FC<StudioGenerateModalProps> = ({
 
           {busy && statusText && (
             <div className="rounded-xl bg-[#7047EB]/10 dark:bg-[#7047EB]/25 px-4 py-2.5 text-xs font-bold text-[#7047EB] dark:text-[#C4B5FD] flex items-center gap-2">
-              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+              <CursorClickLoader size="sm" />
               {statusText}
             </div>
           )}
@@ -464,7 +477,7 @@ export const StudioGenerateModal: React.FC<StudioGenerateModalProps> = ({
               disabled={busy}
               className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs sm:text-sm font-bold text-white bg-gradient-to-r ${toolGrad} hover:opacity-95 disabled:opacity-60 shadow-md cursor-pointer`}
             >
-              {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+              {busy ? <CursorClickLoader size="xs" tone="light" /> : <Sparkles className="w-4 h-4" />}
               {busy ? 'Analyzing...' : `Analyze & Create ${toolLabel}`}
             </button>
           </div>

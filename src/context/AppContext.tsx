@@ -32,7 +32,7 @@ import {
   makeSafeId,
   OperationType,
 } from '../lib/firebase';
-import { apiGet } from '../lib/api';
+import { apiGet, apiPost, getStoredGuestToken, setStoredGuestToken } from '../lib/api';
 import { I18N } from '../data/catalog';
 import type {
   AppRoute,
@@ -151,8 +151,11 @@ interface AppContextValue {
   signInWithEmail: (email: string, password: string) => Promise<void>;
   registerWithEmail: (name: string, email: string, password: string, role: UserRole, gradeLevel: number) => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
-  continueAsGuest: (name?: string, gradeLevel?: number, role?: UserRole, initialRoute?: AppRoute) => void;
+  continueAsGuest: (name?: string, gradeLevel?: number, role?: UserRole, initialRoute?: AppRoute) => Promise<void>;
   logout: () => Promise<void>;
+  // Credits
+  creditSummary: CreditSummary | null;
+  refreshCredits: () => Promise<void>;
   // Profile updates
   updateGradeLevel: (grade: number) => Promise<void>;
   updateDisplayName: (name: string) => Promise<void>;
@@ -172,6 +175,40 @@ interface AppContextValue {
   deleteReminder: (id: string) => Promise<void>;
   toggleFormulaBookmark: (formulaId: string) => Promise<void>;
   syncNow: () => Promise<number>;
+}
+
+export interface CreditTransaction {
+  id: string;
+  idempotencyKey: string;
+  userId: string;
+  type: string;
+  amount: number;
+  balanceAfter: number;
+  featureKey: string;
+  status: 'completed' | 'reserved' | 'refunded';
+  actorUid: string;
+  note: string;
+  createdAt: number;
+}
+
+export interface CreditSummary {
+  isGuest: boolean;
+  balance: number;
+  totalDistributed: number;
+  totalConsumed: number;
+  usageByFeature: Record<string, number>;
+  usageCountByFeature?: Record<string, number>;
+  recentTransactions: CreditTransaction[];
+  featureCosts: Record<string, number>;
+  featureLabels: Record<string, string>;
+  allowedFeatures?: string[];
+  featureLimits?: Record<string, number>;
+  lastResetAt?: number;
+  nextResetEligibleAt?: number;
+  resetIntervalHours?: number;
+  remainingMs?: number;
+  resetReason?: string;
+  serverNowMs: number;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -194,6 +231,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [bookmarkedFormulas, setBookmarkedFormulas] = useState<string[]>(() => readLocal<string[]>(STORAGE_KEYS.bookmarks, []));
   const [pendingSync, setPendingSync] = useState<PendingSyncItem[]>(() => readLocal<PendingSyncItem[]>(STORAGE_KEYS.syncQueue, []));
   const [syncing, setSyncing] = useState(false);
+  const [creditSummary, setCreditSummary] = useState<CreditSummary | null>(null);
+
+  const refreshCredits = useCallback(async () => {
+    try {
+      const data = await apiGet<CreditSummary>('/api/credits/me');
+      setCreditSummary(data);
+    } catch {
+      // User not signed in or guest token no longer active
+    }
+  }, []);
+
+  // Re-sync live credit balance after any AI operation or admin adjustment
+  useEffect(() => {
+    const handler = () => {
+      void refreshCredits();
+    };
+    window.addEventListener('sv:credits-updated', handler);
+    return () => window.removeEventListener('sv:credits-updated', handler);
+  }, [refreshCredits]);
 
   // Sync Tailwind v4 dark class on <html>
   useEffect(() => {
@@ -445,6 +501,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setLanguageState(prof.preferredLanguage);
           setThemeState(prof.theme);
           await loadUserCollections(user.uid);
+          // Sync registered user into server-authoritative credit store (grants signup credits ONCE)
+          try {
+            await apiPost('/api/users/sync-profile', {
+              displayName: prof.displayName,
+              role: prof.role,
+              gradeLevel: prof.gradeLevel,
+            });
+            await refreshCredits();
+          } catch {
+            // Non-blocking if backend temporarily unavailable
+          }
           // Server-side admin check
           try {
             const roleData = await apiGet<{ isServerAdmin: boolean }>('/api/auth/role');
@@ -459,10 +526,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } else {
         setIsServerAdmin(false);
         const guestFlag = readLocal<boolean>(STORAGE_KEYS.guestMode, false);
-        if (guestFlag) {
+        const guestToken = getStoredGuestToken();
+        if (guestFlag && guestToken) {
           const cached = readLocal<UserProfile | null>(STORAGE_KEYS.profile, null);
           setProfile(cached || makeDefaultGuestProfile());
+          // Verify guest slot is still valid on the server
+          try {
+            await refreshCredits();
+          } catch {
+            // handled
+          }
         } else {
+          writeLocal(STORAGE_KEYS.guestMode, false);
+          setCreditSummary(null);
           setProfile(null);
         }
       }
@@ -470,7 +546,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     return () => unsub();
-  }, [ensureProfileDocument, loadUserCollections]);
+  }, [ensureProfileDocument, loadUserCollections, refreshCredits]);
 
   const syncNow = useCallback(async (): Promise<number> => {
     if (!firebaseUser || !navigator.onLine || pendingSync.length === 0) return 0;
@@ -577,27 +653,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     await sendPasswordResetEmail(auth, email.trim());
   }, []);
 
-  const continueAsGuest = useCallback((name?: string, gradeLevel = 10, role: UserRole = 'student', initialRoute?: AppRoute) => {
+  const continueAsGuest = useCallback(async (name?: string, gradeLevel = 10, role: UserRole = 'student', initialRoute?: AppRoute) => {
+    const existingToken = getStoredGuestToken();
+    const res = await apiPost<{
+      sessionToken: string;
+      guest: { displayName: string; balance: number };
+    }>('/api/guest/session', {
+      existingSessionToken: existingToken || undefined,
+      displayName: name?.trim() || 'Guest Learner',
+    });
+    setStoredGuestToken(res.sessionToken);
     writeLocal(STORAGE_KEYS.guestMode, true);
-    const existing = readLocal<UserProfile | null>(STORAGE_KEYS.profile, null);
-    const guestProfile: UserProfile = existing && existing.isGuest
-      ? { ...existing, displayName: name?.trim() || existing.displayName, gradeLevel, role }
-      : {
-          ...makeDefaultGuestProfile(),
-          displayName: name?.trim() || 'Guest Learner',
-          gradeLevel,
-          role,
-        };
+    const guestProfile: UserProfile = {
+      ...makeDefaultGuestProfile(),
+      uid: 'guest_singleton',
+      displayName: res.guest.displayName || name?.trim() || 'Guest Learner',
+      gradeLevel,
+      role,
+    };
     setProfile(guestProfile);
     setIsServerAdmin(false);
+    await refreshCredits();
     setRoute(initialRoute || (role === 'teacher' ? 'teacher-dashboard' : role === 'parent' ? 'parent-reports' : 'dashboard'));
-  }, []);
+  }, [refreshCredits]);
 
   const logout = useCallback(async () => {
+    const guestToken = getStoredGuestToken();
+    if (guestToken && !firebaseUser) {
+      try {
+        await apiPost('/api/guest/release', { sessionToken: guestToken });
+      } catch {
+        // ignore release errors on logout
+      }
+      setStoredGuestToken(null);
+    }
     writeLocal(STORAGE_KEYS.guestMode, false);
     if (firebaseUser) {
       await signOut(auth);
     }
+    setCreditSummary(null);
     setProfile(null);
     setIsServerAdmin(false);
     setRoute('landing');
@@ -1039,6 +1133,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       resetPassword,
       continueAsGuest,
       logout,
+      creditSummary,
+      refreshCredits,
       updateGradeLevel,
       updateDisplayName,
       saveFlashcard,
@@ -1082,6 +1178,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       resetPassword,
       continueAsGuest,
       logout,
+      creditSummary,
+      refreshCredits,
       updateGradeLevel,
       updateDisplayName,
       saveFlashcard,

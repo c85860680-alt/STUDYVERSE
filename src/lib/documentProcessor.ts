@@ -557,25 +557,26 @@ export async function processStudyFile(
 
   if (file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(lower)) {
     const compressed = await compressImageFile(file, undefined, onProgress);
-    onProgress?.({ stage: 'ocr', percent: 60, message: 'Reading text from image...' });
-    const res = await fetch('/api/notebook/extract-source', {
+    onProgress?.({ stage: 'ocr', percent: 60, message: 'Extracting text from image...' });
+    const res = await fetch('/api/ai/extract-image-text', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        kind: 'image',
-        title: baseTitle,
         base64Data: compressed.dataUrl,
         mimeType: compressed.mimeType,
-        language,
+        fileName: name,
       }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || 'Could not extract text from this image.');
-    const content = String(data.content || '').trim();
+    const content = String(data.extractedText || '').trim();
+    if (!content) {
+      throw new Error(data.warning || 'No readable text found in this image. Try a clearer, brighter photo.');
+    }
     const chunks = splitIntoOrderedChunks(content, config.chunkCharSize);
     onProgress?.({ stage: 'done', percent: 100, message: 'Image text extracted.' });
     return {
-      title: data.title || baseTitle,
+      title: baseTitle,
       content,
       sourceType: 'image',
       fileName: name,
@@ -584,6 +585,7 @@ export async function processStudyFile(
       originalBytes: file.size,
       processedBytes: compressed.compressedBytes,
       compressedFromBytes: compressed.wasCompressed ? compressed.originalBytes : undefined,
+      warning: data.warning || undefined,
     };
   }
 

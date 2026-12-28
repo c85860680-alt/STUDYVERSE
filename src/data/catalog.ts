@@ -262,6 +262,24 @@ export const FEATURES: FeatureMeta[] = [
     accentBg: 'bg-[#FF914D]/12 text-[#D96B27] dark:bg-[#FF914D]/20 dark:text-[#FDBA74]',
     iconName: 'Trophy',
   },
+  {
+    id: 'photo-studio',
+    title: 'AI Photo Generator',
+    description: 'Generate true 2D illustrations and 3D renders up to 4K with reference photos, edits, and downloads.',
+    category: 'AI Tools',
+    color: '#E83E8C',
+    accentBg: 'bg-[#E83E8C]/12 text-[#C2186B] dark:bg-[#E83E8C]/20 dark:text-[#F9A8D4]',
+    iconName: 'Image',
+  },
+  {
+    id: 'video-studio',
+    title: 'AI Video Generator',
+    description: 'Create true 2D and 3D animated videos from prompts or images with multi-scene continuation up to 4K.',
+    category: 'AI Tools',
+    color: '#3978F6',
+    accentBg: 'bg-[#3978F6]/12 text-[#1D4ED8] dark:bg-[#3978F6]/20 dark:text-[#93C5FD]',
+    iconName: 'Clapperboard',
+  },
 ];
 
 /** Exact 22 items displayed in the permanent FEATURES TO STUDY left sidebar */
@@ -292,6 +310,8 @@ export const SIDEBAR_STUDY_FEATURES: { id: FeatureMeta['id']; label: string }[] 
 
 /** Additional preserved existing features shown in a collapsible section so nothing is removed */
 export const EXTRA_TOOL_IDS: FeatureMeta['id'][] = [
+  'photo-studio',
+  'video-studio',
   'handwriting',
   'formula-sheets',
   'coding-practice',

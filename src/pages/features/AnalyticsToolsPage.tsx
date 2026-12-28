@@ -23,6 +23,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { useNotebookBridge } from '../../context/NotebookBridgeContext';
 import { SaveToNotebookButton } from '../../components/notebook/SaveToNotebookUI';
+import { CreditBalanceCard } from '../../components/CreditWidget';
 
 const STUDY_DATES_KEY = 'sv_study_dates';
 const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -54,6 +55,22 @@ export const AnalyticsToolsPage: React.FC<{ mode: 'progress' | 'accuracy' | 'str
   const [calMonth, setCalMonth] = useState(nowDate.getMonth());
   const [selectedDate, setSelectedDate] = useState(today);
   const [checkedDates, setCheckedDates] = useState<string[]>(() => readStoredStudyDates());
+  const [showCreditsCard, setShowCreditsCard] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('sv_hide_credits_card') !== '1';
+    } catch {
+      return true;
+    }
+  });
+
+  const toggleCreditsCard = (visible: boolean) => {
+    setShowCreditsCard(visible);
+    try {
+      localStorage.setItem('sv_hide_credits_card', visible ? '0' : '1');
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const overallAccuracy = profile?.totalAttempted
     ? Math.round((profile.totalCorrect / profile.totalAttempted) * 100)
@@ -539,6 +556,20 @@ export const AnalyticsToolsPage: React.FC<{ mode: 'progress' | 'accuracy' | 'str
 
   return (
     <div className="space-y-6">
+      {showCreditsCard ? (
+        <CreditBalanceCard onClose={() => toggleCreditsCard(false)} />
+      ) : (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => toggleCreditsCard(true)}
+            className="rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-white dark:bg-[#131936] px-4 py-2 text-xs font-bold text-[#7047EB] dark:text-[#C4B5FD] hover:bg-[#7047EB]/8 cursor-pointer"
+          >
+            Show Credits
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
           { label: 'Lessons Completed', value: String(profile?.lessonsCompleted ?? 0) },

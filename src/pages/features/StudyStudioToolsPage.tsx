@@ -6,7 +6,6 @@ import {
   Copy,
   Flame,
   GitBranch,
-  Loader2,
   NotebookPen,
   Pause,
   Play,
@@ -27,7 +26,7 @@ import {
   LANGUAGE_OPTIONS,
 } from '../../lib/multilingual';
 import { MarkdownView } from '../../components/MarkdownView';
-import { StudyverseSpinner } from '../../components/Brand';
+import { CursorClickLoader, StudyverseSpinner } from '../../components/Brand';
 import { MindMapView } from '../../components/notebook/StudioArtifactViews';
 import { SaveToNotebookButton } from '../../components/notebook/SaveToNotebookUI';
 import { useNotebookBridge } from '../../context/NotebookBridgeContext';
@@ -35,6 +34,7 @@ import type { MindMapNode } from '../../types/notebook';
 import type { LanguageCode } from '../../types/studyverse';
 
 import { processStudyFile } from '../../lib/documentProcessor';
+import { ImageToTextBar } from '../../components/ImageToTextBar';
 
 async function extractUploadedFile(
   file: File,
@@ -193,7 +193,7 @@ export const SmartTextToolPage: React.FC<{ tool: 'summarize' | 'notes' }> = ({ t
               className="sm:col-span-2 rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] px-3.5 py-2.5 text-sm"
             />
             <label className={`inline-flex items-center justify-center gap-2 rounded-xl border border-dashed border-[#7047EB]/50 bg-[#7047EB]/5 px-4 py-2.5 text-xs font-bold text-[#7047EB] dark:text-[#C4B5FD] hover:bg-[#7047EB]/10 ${uploading ? 'opacity-60' : 'cursor-pointer'}`}>
-              {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+              {uploading ? <CursorClickLoader size="xs" /> : <Upload className="w-4 h-4" />}
               {uploading ? 'Extracting...' : 'Upload PDF / Image / TXT'}
               <input
                 type="file"
@@ -222,21 +222,34 @@ export const SmartTextToolPage: React.FC<{ tool: 'summarize' | 'notes' }> = ({ t
             ))}
           </div>
 
-          <div className="relative">
-            <textarea
-              rows={6}
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-              placeholder='Paste chapter content or write a prompt like "Is chapter ko easy words mein samjhao" or "Iska short notes bana do"...'
-              className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] p-4 text-sm focus:outline-none focus:ring-2 focus:ring-[#7047EB]"
-              required
+          <div className="space-y-2">
+            <ImageToTextBar
+              currentText={content}
+              buttonLabel="Upload Image (Auto OCR)"
+              onExtractedText={(text, meta) => {
+                setError('');
+                setContent(text);
+                if (!title.trim()) setTitle(meta.fileName.replace(/\.[^.]+$/, ''));
+              }}
+              onClearText={() => setContent('')}
+              onError={(msg) => setError(msg)}
             />
-            {detected && language === 'auto' && (
-              <span className="absolute bottom-3 right-3 text-[10px] font-bold text-[#7047EB] dark:text-[#C4B5FD] bg-white/90 dark:bg-[#131936]/90 px-2 py-0.5 rounded-md border border-[#7047EB]/20">
-                Detected: {detected.label}
-              </span>
-            )}
+            <div className="relative">
+              <textarea
+                rows={6}
+                value={content}
+                onChange={(e) => setContent(e.target.value)}
+                placeholder='Paste chapter content, upload an image above to auto-fill text, or write a prompt like "Is chapter ko easy words mein samjhao"...'
+                className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] p-4 text-sm focus:outline-none focus:ring-2 focus:ring-[#7047EB]"
+                required
+              />
+            </div>
           </div>
+          {detected && language === 'auto' && (
+            <p className="text-[11px] font-bold text-[#7047EB] dark:text-[#C4B5FD]">
+              Detected: {detected.label}
+            </p>
+          )}
 
           {error && <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">{error}</p>}
 
@@ -415,7 +428,7 @@ export const MindMapGeneratorPage: React.FC = () => {
               className="sm:col-span-2 rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] px-3.5 py-2.5 text-sm"
             />
             <label className={`inline-flex items-center justify-center gap-2 rounded-xl border border-dashed border-[#19B8A6]/60 bg-[#19B8A6]/8 px-4 py-2.5 text-xs font-bold text-[#0F9486] dark:text-[#5EEAD4] ${uploading ? 'opacity-60' : 'cursor-pointer'}`}>
-              {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+              {uploading ? <CursorClickLoader size="xs" /> : <Upload className="w-4 h-4" />}
               {uploading ? 'Reading...' : 'Upload PDF / Image / TXT'}
               <input
                 type="file"
@@ -426,11 +439,22 @@ export const MindMapGeneratorPage: React.FC = () => {
               />
             </label>
           </div>
+          <ImageToTextBar
+            currentText={content}
+            buttonLabel="Upload Image (Auto OCR)"
+            onExtractedText={(text, meta) => {
+              setError('');
+              setContent(text);
+              if (!title.trim()) setTitle(meta.fileName.replace(/\.[^.]+$/, ''));
+            }}
+            onClearText={() => setContent('')}
+            onError={(msg) => setError(msg)}
+          />
           <textarea
             rows={4}
             value={content}
             onChange={(e) => setContent(e.target.value)}
-            placeholder="Paste notes or describe a topic (e.g., Photosynthesis, Mughal Empire, Human Heart, Newton's Laws)..."
+            placeholder="Paste notes, upload a photo above to auto-fill text, or describe a topic (e.g., Photosynthesis, Mughal Empire, Human Heart)..."
             className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] p-3.5 text-sm"
             required
           />
@@ -585,7 +609,7 @@ export const TextToSpeechPage: React.FC = () => {
 
         <div className="flex flex-wrap items-center gap-2">
           <label className={`inline-flex items-center gap-1.5 rounded-xl border border-dashed border-[#FF914D]/70 bg-[#FF914D]/10 px-3.5 py-2 text-xs font-bold text-[#D96B27] dark:text-[#FDBA74] ${uploading ? 'opacity-60' : 'cursor-pointer'}`}>
-            {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+            {uploading ? <CursorClickLoader size="xs" /> : <Upload className="w-3.5 h-3.5" />}
             {uploading ? 'Reading file...' : 'Load from PDF / Image / TXT'}
             <input
               type="file"
@@ -607,11 +631,21 @@ export const TextToSpeechPage: React.FC = () => {
           ))}
         </div>
 
+        <ImageToTextBar
+          currentText={text}
+          buttonLabel="Upload Image (Auto OCR)"
+          onExtractedText={(extracted) => {
+            setError('');
+            setText(extracted);
+          }}
+          onClearText={() => setText('')}
+          onError={(msg) => setError(msg)}
+        />
         <textarea
           rows={7}
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="Paste notes, answers, or textbook text to hear read aloud..."
+          placeholder="Paste notes, answers, or upload a photo above to auto-fill text for Read Aloud..."
           className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] p-4 text-sm leading-relaxed"
         />
 

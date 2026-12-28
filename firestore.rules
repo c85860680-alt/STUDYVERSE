@@ -413,5 +413,38 @@ service cloud.firestore {
         incoming().updatedAt == request.time;
       allow delete: if false;
     }
+
+    // Credit System Collections (strictly server-authoritative; clients cannot mint or modify credits)
+    match /user_credits/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
+    match /credit_transactions/{txId} {
+      allow get: if isValidId(txId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow write: if false;
+    }
+
+    match /guest_account/{slotId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /guest_usage/{usageId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /admin_settings/{settingId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /feature_credit_costs/{featureKey} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
   }
 }

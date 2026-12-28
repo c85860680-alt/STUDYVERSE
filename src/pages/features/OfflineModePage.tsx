@@ -6,6 +6,8 @@ import { PWAInstallButton, useOnlineStatus } from '../../components/PWAControls'
 import { MarkdownView } from '../../components/MarkdownView';
 import { SaveToNotebookButton } from '../../components/notebook/SaveToNotebookUI';
 import { StudyFileUploadButton } from '../../components/FileUploadButton';
+import { ImageToTextBar } from '../../components/ImageToTextBar';
+import { CursorClickLoader } from '../../components/Brand';
 
 export const OfflineModePage: React.FC = () => {
   const isOnline = useOnlineStatus();
@@ -52,7 +54,7 @@ export const OfflineModePage: React.FC = () => {
             disabled={syncing || !isOnline}
             className="inline-flex items-center gap-1.5 rounded-xl border border-[#E4E7F5] dark:border-[#222B52] px-4 py-2 text-xs font-semibold text-[#10152B] dark:text-white disabled:opacity-50 cursor-pointer"
           >
-            <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
+            {syncing ? <CursorClickLoader size="xs" /> : <RefreshCw className="w-4 h-4" />}
             Sync Now
           </button>
         </div>
@@ -117,11 +119,23 @@ export const OfflineModePage: React.FC = () => {
             ))}
           </select>
         </div>
+        <ImageToTextBar
+          compact
+          currentText={content}
+          buttonLabel="Upload Image (Auto OCR)"
+          onExtractedText={(text, meta) => {
+            setUploadError('');
+            if (!title.trim()) setTitle(meta.fileName.replace(/\.[^.]+$/, ''));
+            setContent(text);
+          }}
+          onClearText={() => setContent('')}
+          onError={(msg) => setUploadError(msg)}
+        />
         <textarea
           rows={3}
           value={content}
           onChange={(e) => setContent(e.target.value)}
-          placeholder="Write summary notes here — stored locally for offline reading and synced when online..."
+          placeholder="Write summary notes or drop a photo above to auto-fill text offline..."
           className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] p-3 text-sm text-[#10152B] dark:text-white"
           required
         />

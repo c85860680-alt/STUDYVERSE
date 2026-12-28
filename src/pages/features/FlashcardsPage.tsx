@@ -18,6 +18,7 @@ import { apiPost } from '../../lib/api';
 import { StudyverseSpinner } from '../../components/Brand';
 import { SaveToNotebookButton } from '../../components/notebook/SaveToNotebookUI';
 import { StudyFileUploadButton, type ExtractedStudyFile } from '../../components/FileUploadButton';
+import { ImageToTextBar } from '../../components/ImageToTextBar';
 
 const COUNT_PRESETS = [3, 5, 8, 10, 15, 20];
 
@@ -510,15 +511,26 @@ export const FlashcardsPage: React.FC = () => {
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
               Study Notes / Content
             </label>
+            <ImageToTextBar
+              currentText={genNotes}
+              buttonLabel="Upload Image (Auto OCR)"
+              onExtractedText={(text, meta) => {
+                setGenError('');
+                if (!genDeck.trim()) setGenDeck(meta.fileName.replace(/\.[^.]+$/, '').slice(0, 40) || 'Photo Deck');
+                setGenNotes(text);
+              }}
+              onClearText={() => setGenNotes('')}
+              onError={(msg) => setGenError(msg)}
+            />
             <textarea
-              rows={4}
+              rows={5}
               value={genNotes}
               onChange={(e) => setGenNotes(e.target.value)}
-              placeholder="Paste your chapter notes or textbook excerpt, or click Load Notes / PDF above..."
+              placeholder="Paste your chapter notes, drop a photo above to auto-fill text, or click Load Notes / PDF..."
               className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] p-3 text-sm text-[#10152B] dark:text-white"
               required
             />

@@ -33,6 +33,8 @@ import {
   SmartTextToolPage,
   TextToSpeechPage,
 } from './pages/features/StudyStudioToolsPage';
+import { PhotoStudioPage } from './pages/features/PhotoStudioPage';
+import { VideoStudioPage } from './pages/features/VideoStudioPage';
 
 const AppRouter: React.FC = () => {
   const { authReady, route, profile, setRoute } = useApp();
@@ -124,6 +126,10 @@ const AppRouter: React.FC = () => {
         return <TeacherDashboard />;
       case 'parent-reports':
         return <ParentReportsPage />;
+      case 'photo-studio':
+        return <PhotoStudioPage />;
+      case 'video-studio':
+        return <VideoStudioPage />;
       default:
         return <NotebookApp />;
     }

@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
-import { Loader2, Upload } from 'lucide-react';
+import { Upload } from 'lucide-react';
+import { CursorClickLoader } from './Brand';
 import { processStudyFile, type UploadProgress } from '../lib/documentProcessor';
 import type { LanguageCode } from '../types/studyverse';
 import type { SourceType } from '../types/notebook';
@@ -118,7 +119,7 @@ export const StudyFileUploadButton: React.FC<{
           compact ? 'px-2.5 py-1.5 text-xs' : 'px-3.5 py-2 text-xs'
         } ${className}`}
       >
-        {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" /> : <Upload className="w-3.5 h-3.5 shrink-0" />}
+        {busy ? <CursorClickLoader size="xs" /> : <Upload className="w-3.5 h-3.5 shrink-0" />}
         <span>{busy ? (statusLabel || 'Reading...') : label}</span>
       </button>
     </>

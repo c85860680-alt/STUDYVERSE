@@ -6,6 +6,7 @@ import { apiPost } from '../../lib/api';
 import { StudyverseSpinner } from '../../components/Brand';
 import { SaveToNotebookButton } from '../../components/notebook/SaveToNotebookUI';
 import { StudyFileUploadButton } from '../../components/FileUploadButton';
+import { ImageToTextBar } from '../../components/ImageToTextBar';
 
 interface CheckResult {
   score: number;
@@ -70,13 +71,13 @@ export const AnswerCheckerPage: React.FC = () => {
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-4">
-          <div>
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">Question</label>
               <StudyFileUploadButton
                 compact
                 language={language}
-                label="Upload Question"
+                label="Upload PDF / File"
                 onExtracted={(res) => {
                   setError('');
                   setQuestion(res.content.slice(0, 2000));
@@ -84,6 +85,17 @@ export const AnswerCheckerPage: React.FC = () => {
                 onError={(msg) => setError(msg)}
               />
             </div>
+            <ImageToTextBar
+              compact
+              currentText={question}
+              buttonLabel="Upload Question Photo"
+              onExtractedText={(text) => {
+                setError('');
+                setQuestion(text.slice(0, 2000));
+              }}
+              onClearText={() => setQuestion('')}
+              onError={(msg) => setError(msg)}
+            />
             <textarea
               rows={2}
               value={question}
@@ -93,13 +105,13 @@ export const AnswerCheckerPage: React.FC = () => {
               required
             />
           </div>
-          <div>
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">Your Answer</label>
               <StudyFileUploadButton
                 compact
                 language={language}
-                label="Upload Answer"
+                label="Upload PDF / File"
                 onExtracted={(res) => {
                   setError('');
                   setStudentAnswer(res.content.slice(0, 4000));
@@ -107,11 +119,22 @@ export const AnswerCheckerPage: React.FC = () => {
                 onError={(msg) => setError(msg)}
               />
             </div>
+            <ImageToTextBar
+              compact
+              currentText={studentAnswer}
+              buttonLabel="Upload Answer Photo"
+              onExtractedText={(text) => {
+                setError('');
+                setStudentAnswer(text.slice(0, 4000));
+              }}
+              onClearText={() => setStudentAnswer('')}
+              onError={(msg) => setError(msg)}
+            />
             <textarea
               rows={4}
               value={studentAnswer}
               onChange={(e) => setStudentAnswer(e.target.value)}
-              placeholder="Write your full answer here or upload a photo/PDF of your written answer..."
+              placeholder="Write your full answer here or upload a photo above to auto-fill your handwritten answer..."
               className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] p-3 text-sm text-[#10152B] dark:text-white"
               required
             />
