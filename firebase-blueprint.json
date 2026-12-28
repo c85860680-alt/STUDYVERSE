@@ -1,0 +1,255 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile and aggregate study progress",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "email": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["student", "teacher", "parent"] },
+        "gradeLevel": { "type": "integer" },
+        "preferredLanguage": { "type": "string", "enum": ["en", "hi", "kn"] },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "lessonsCompleted": { "type": "integer" },
+        "totalStudyMinutes": { "type": "integer" },
+        "totalCorrect": { "type": "integer" },
+        "totalAttempted": { "type": "integer" },
+        "streakDays": { "type": "integer" },
+        "longestStreak": { "type": "integer" },
+        "lastStudyDate": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "gradeLevel", "preferredLanguage", "theme", "lessonsCompleted", "totalStudyMinutes", "totalCorrect", "totalAttempted", "streakDays", "longestStreak", "createdAt", "updatedAt"]
+    },
+    "Flashcard": {
+      "title": "Flashcard",
+      "description": "Individual revision flashcard belonging to a student",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "deck": { "type": "string", "maxLength": 80 },
+        "subject": { "type": "string", "maxLength": 60 },
+        "front": { "type": "string", "maxLength": 600 },
+        "back": { "type": "string", "maxLength": 1200 },
+        "mastered": { "type": "boolean" },
+        "reviewCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "deck", "subject", "front", "back", "mastered", "reviewCount", "createdAt", "updatedAt"]
+    },
+    "StudyTask": {
+      "title": "StudyTask",
+      "description": "Daily planner task for a student",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 140 },
+        "subject": { "type": "string", "maxLength": 60 },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "startTime": { "type": "string", "maxLength": 12 },
+        "durationMinutes": { "type": "integer" },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "completed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "subject", "dueDate", "durationMinutes", "priority", "completed", "createdAt", "updatedAt"]
+    },
+    "QuizResult": {
+      "title": "QuizResult",
+      "description": "Completed quiz, mock exam, or timed test result",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "source": { "type": "string", "enum": ["notes-quiz", "mock-exam", "answer-timer", "handwriting", "coding", "pdf"] },
+        "title": { "type": "string", "maxLength": 140 },
+        "subject": { "type": "string", "maxLength": 60 },
+        "correctCount": { "type": "integer" },
+        "totalQuestions": { "type": "integer" },
+        "accuracyPercent": { "type": "integer" },
+        "durationSeconds": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "source", "title", "subject", "correctCount", "totalQuestions", "accuracyPercent", "durationSeconds", "createdAt"]
+    },
+    "SavedNote": {
+      "title": "SavedNote",
+      "description": "Saved study note extracted from PDF, OCR, or tutor sessions",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 140 },
+        "subject": { "type": "string", "maxLength": 60 },
+        "source": { "type": "string", "enum": ["manual", "pdf", "ocr", "tutor", "translated"] },
+        "content": { "type": "string", "maxLength": 12000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "subject", "source", "content", "createdAt", "updatedAt"]
+    },
+    "Reminder": {
+      "title": "Reminder",
+      "description": "Scheduled revision reminder for a student",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 120 },
+        "subject": { "type": "string", "maxLength": 60 },
+        "scheduledAt": { "type": "string", "maxLength": 40 },
+        "repeatDaily": { "type": "boolean" },
+        "completed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "subject", "scheduledAt", "repeatDaily", "completed", "createdAt"]
+    },
+    "FormulaBookmark": {
+      "title": "FormulaBookmark",
+      "description": "Bookmarked formula sheet entry",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "formulaId": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "formulaId", "createdAt"]
+    },
+    "StudyGroup": {
+      "title": "StudyGroup",
+      "description": "Collaborative peer study group",
+      "type": "object",
+      "properties": {
+        "creatorId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "subject": { "type": "string", "maxLength": 60 },
+        "gradeLevel": { "type": "integer" },
+        "description": { "type": "string", "maxLength": 400 },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["creatorId", "name", "subject", "gradeLevel", "description", "visibility", "createdAt"]
+    },
+    "GroupMessage": {
+      "title": "GroupMessage",
+      "description": "Shared note or discussion message inside a study group",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "kind": { "type": "string", "enum": ["message", "note"] },
+        "content": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "kind", "content", "createdAt"]
+    },
+    "Classroom": {
+      "title": "Classroom",
+      "description": "Teacher-managed classroom",
+      "type": "object",
+      "properties": {
+        "teacherId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 100 },
+        "subject": { "type": "string", "maxLength": 60 },
+        "gradeLevel": { "type": "integer" },
+        "joinCode": { "type": "string", "maxLength": 12 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teacherId", "name", "subject", "gradeLevel", "joinCode", "createdAt"]
+    },
+    "Assignment": {
+      "title": "Assignment",
+      "description": "Practice activity assigned by a teacher to a class",
+      "type": "object",
+      "properties": {
+        "teacherId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 600 },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "moduleId": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teacherId", "title", "description", "dueDate", "moduleId", "createdAt"]
+    },
+    "ContactSubmission": {
+      "title": "ContactSubmission",
+      "description": "Contact inquiry submitted from the landing page",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 100 },
+        "email": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "message", "createdAt"]
+    },
+    "PlatformSetting": {
+      "title": "PlatformSetting",
+      "description": "Admin-managed platform configuration",
+      "type": "object",
+      "properties": {
+        "announcement": { "type": "string", "maxLength": 240 },
+        "allowGuestMode": { "type": "boolean" },
+        "defaultLanguage": { "type": "string", "enum": ["en", "hi", "kn"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["announcement", "allowGuestMode", "defaultLanguage", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private student/teacher/parent profile documents"
+    },
+    "/users/{userId}/flashcards/{cardId}": {
+      "schema": { "$ref": "#/entities/Flashcard" },
+      "description": "Personal flashcards per user"
+    },
+    "/users/{userId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/StudyTask" },
+      "description": "Study planner tasks per user"
+    },
+    "/users/{userId}/quizResults/{resultId}": {
+      "schema": { "$ref": "#/entities/QuizResult" },
+      "description": "Quiz, mock exam, and accuracy records per user"
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/SavedNote" },
+      "description": "Saved notes per user"
+    },
+    "/users/{userId}/reminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/Reminder" },
+      "description": "Revision reminders per user"
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/FormulaBookmark" },
+      "description": "Bookmarked formulas per user"
+    },
+    "/studyGroups/{groupId}": {
+      "schema": { "$ref": "#/entities/StudyGroup" },
+      "description": "Collaborative peer study groups"
+    },
+    "/studyGroups/{groupId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/GroupMessage" },
+      "description": "Discussion messages and shared notes in a study group"
+    },
+    "/classrooms/{classId}": {
+      "schema": { "$ref": "#/entities/Classroom" },
+      "description": "Teacher-managed classrooms"
+    },
+    "/classrooms/{classId}/assignments/{assignmentId}": {
+      "schema": { "$ref": "#/entities/Assignment" },
+      "description": "Practice assignments within a classroom"
+    },
+    "/contactSubmissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/ContactSubmission" },
+      "description": "Landing page contact messages (admin read only)"
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/PlatformSetting" },
+      "description": "Platform configuration managed by administrators"
+    }
+  }
+}
