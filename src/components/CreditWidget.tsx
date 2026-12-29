@@ -66,8 +66,8 @@ export const CreditBalanceCard: React.FC<{ onClose?: () => void }> = ({ onClose 
         </div>
         <p className="text-xs text-slate-500 dark:text-slate-400">
           {profile?.isGuest
-            ? 'Guest accounts start with 50 credits (resets after 12h only when balance reaches 0).'
-            : 'New Google / registered accounts start with 500 credits.'}
+            ? 'Guest accounts start with 50 credits (2 credits per question · resets after 12h only when balance reaches 0).'
+            : 'Registered accounts start with 500 credits (2 credits per question).'}
         </p>
         <div className="flex items-center justify-center gap-2 pt-1">
           <button

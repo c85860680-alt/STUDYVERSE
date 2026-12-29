@@ -8,7 +8,6 @@ import {
   History,
   Mic,
   MicOff,
-  Paperclip,
   Plus,
   Send,
   Sparkles,
@@ -20,7 +19,6 @@ import {
 import { useApp } from '../../context/AppContext';
 import { SUBJECTS } from '../../data/catalog';
 import { apiPost } from '../../lib/api';
-import { processStudyFile } from '../../lib/documentProcessor';
 import {
   CHAT_EXAMPLE_PROMPTS,
   detectLanguage,
@@ -29,9 +27,8 @@ import {
   LANGUAGE_OPTIONS,
 } from '../../lib/multilingual';
 import { MarkdownView } from '../../components/MarkdownView';
-import { CursorClickLoader, StudyverseSpinner } from '../../components/Brand';
+import { StudyverseSpinner } from '../../components/Brand';
 import { SaveToNotebookButton } from '../../components/notebook/SaveToNotebookUI';
-import { ImageToTextBar } from '../../components/ImageToTextBar';
 import { useNotebookBridge } from '../../context/NotebookBridgeContext';
 import type { LanguageCode } from '../../types/studyverse';
 
@@ -82,7 +79,7 @@ const MODE_META: Record<
     title: 'AI Tutor',
     subtitle: 'Multilingual step-by-step tutor · understands English, Hindi, Hinglish, Kannada & more',
     emptyHeading: 'Ask anything in any language',
-    emptyDesc: 'Type naturally in English, Hinglish ("Photosynthesis ka matlab?"), Roman Kannada ("andre enu?"), Hindi, or attach a PDF/image for source-grounded answers.',
+    emptyDesc: 'Type naturally in English, Hinglish ("Photosynthesis ka matlab?"), Roman Kannada ("andre enu?"), Hindi, or paste study text for grounded answers.',
     placeholder: 'Ask a question (e.g., "Photosynthesis ka matlab kya hai?")...',
   },
   voice: {
@@ -94,17 +91,17 @@ const MODE_META: Record<
   },
   doubt: {
     title: 'AI Doubt Solver',
-    subtitle: 'Quickly clear tricky textbook doubts, formulas, or PDF paragraphs',
+    subtitle: 'Quickly clear tricky textbook doubts, formulas, or pasted paragraphs',
     emptyHeading: 'Stuck on a tough concept or doubt?',
-    emptyDesc: 'Paste the confusing line, upload a photo/PDF of the page, or ask in your own words to get a crystal-clear breakdown.',
-    placeholder: 'Describe your doubt or ask about your uploaded file...',
+    emptyDesc: 'Paste the confusing line or ask in your own words to get a crystal-clear breakdown.',
+    placeholder: 'Describe your doubt or paste your question...',
   },
   homework: {
     title: 'Homework Helper',
     subtitle: 'Guided step-by-step homework hints & verified solutions',
     emptyHeading: 'Get guided help with homework',
-    emptyDesc: 'Upload a worksheet PDF/photo or type your homework question. Learn every step instead of just copying an answer.',
-    placeholder: 'Type your homework question or upload a photo/PDF...',
+    emptyDesc: 'Paste or type your homework question. Learn every step instead of just copying an answer.',
+    placeholder: 'Paste or type your homework question...',
   },
 };
 
@@ -127,11 +124,6 @@ function writeThreads(threads: SavedThread[]): void {
   }
 }
 
-async function extractFileSource(file: File, language: LanguageCode): Promise<AttachedSource> {
-  const processed = await processStudyFile(file, { language });
-  return { title: processed.title, content: processed.content };
-}
-
 export const AITutorPage: React.FC<{ voiceMode?: boolean; mode?: TutorMode }> = ({
   voiceMode = false,
   mode,
@@ -150,7 +142,6 @@ export const AITutorPage: React.FC<{ voiceMode?: boolean; mode?: TutorMode }> = 
   const [showHistory, setShowHistory] = useState(false);
 
   const [loading, setLoading] = useState(false);
-  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
@@ -159,7 +150,6 @@ export const AITutorPage: React.FC<{ voiceMode?: boolean; mode?: TutorMode }> = 
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
 
   const endRef = useRef<HTMLDivElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const recogRef = useRef<SpeechRecognitionInstance | null>(null);
 
   useEffect(() => {
@@ -290,24 +280,6 @@ export const AITutorPage: React.FC<{ voiceMode?: boolean; mode?: TutorMode }> = 
     recogRef.current = recog;
     recog.start();
     setListening(true);
-  };
-
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setError('');
-    setUploading(true);
-    try {
-      const src = await extractFileSource(file, language);
-      setAttachedSource(src);
-      setSavedNotice(`Attached "${src.title}" — answers will stay grounded in this file.`);
-      setTimeout(() => setSavedNotice(''), 3500);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not process uploaded file.');
-    } finally {
-      setUploading(false);
-    }
   };
 
   const sendMessage = async (overrideText?: string) => {
@@ -747,41 +719,7 @@ export const AITutorPage: React.FC<{ voiceMode?: boolean; mode?: TutorMode }> = 
         }}
         className="rounded-2xl bg-white dark:bg-[#131936] border border-[#E4E7F5] dark:border-[#222B52] p-2.5 space-y-2"
       >
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".pdf,.docx,.txt,.md,.csv,image/*,audio/*"
-          className="hidden"
-          onChange={(e) => void handleFileUpload(e)}
-        />
-        <ImageToTextBar
-          compact
-          currentText={input}
-          buttonLabel="Upload Image (Auto OCR)"
-          onExtractedText={(text, meta) => {
-            setError('');
-            setAttachedSource({ title: meta.fileName, content: text });
-            setInput((prev) => (prev.trim() ? `${prev}\n\n${text}` : text));
-            setSavedNotice(`Extracted text from "${meta.fileName}" and pasted into your message box.`);
-            setTimeout(() => setSavedNotice(''), 4000);
-          }}
-          onClearText={() => {
-            setInput('');
-            setAttachedSource(null);
-          }}
-          onError={(msg) => setError(msg)}
-        />
         <div className="flex items-end gap-2">
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={uploading}
-            className="p-2.5 rounded-xl bg-[#F5F6FC] dark:bg-[#0B0F21] text-[#7047EB] dark:text-[#C4B5FD] hover:bg-[#7047EB]/12 transition cursor-pointer shrink-0 disabled:opacity-50"
-            title="Upload PDF, image, note, or audio source"
-            aria-label="Upload file"
-          >
-            {uploading ? <CursorClickLoader size="xs" /> : <Paperclip className="w-4 h-4" />}
-          </button>
 
           <button
             type="button"

@@ -33,8 +33,10 @@ import {
   SmartTextToolPage,
   TextToSpeechPage,
 } from './pages/features/StudyStudioToolsPage';
-import { PhotoStudioPage } from './pages/features/PhotoStudioPage';
-import { VideoStudioPage } from './pages/features/VideoStudioPage';
+import { HomeDashboardPage } from './pages/HomeDashboardPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { GroupChatPage } from './pages/features/GroupChatPage';
+import { AIChatbotPage } from './pages/features/AIChatbotPage';
 
 const AppRouter: React.FC = () => {
   const { authReady, route, profile, setRoute } = useApp();
@@ -62,8 +64,12 @@ const AppRouter: React.FC = () => {
 
   const renderWorkspacePage = () => {
     switch (route) {
+      case 'home':
+        return <HomeDashboardPage />;
       case 'dashboard':
         return <NotebookApp />;
+      case 'settings':
+        return <SettingsPage />;
       case 'admin':
         return <AdminDashboard />;
       // 1-22 FEATURES TO STUDY
@@ -126,12 +132,12 @@ const AppRouter: React.FC = () => {
         return <TeacherDashboard />;
       case 'parent-reports':
         return <ParentReportsPage />;
-      case 'photo-studio':
-        return <PhotoStudioPage />;
-      case 'video-studio':
-        return <VideoStudioPage />;
+      case 'group-chat':
+        return <GroupChatPage />;
+      case 'ai-chatbot':
+        return <AIChatbotPage />;
       default:
-        return <NotebookApp />;
+        return <HomeDashboardPage />;
     }
   };
 

@@ -5,15 +5,18 @@ import {
   Check,
   Copy,
   Flame,
+  Gamepad2,
   GitBranch,
   NotebookPen,
   Pause,
   Play,
+  Plus,
+  RotateCcw,
   Sparkles,
   Square,
   Target,
+  Trash2,
   Trophy,
-  Upload,
   Volume2,
   Zap,
 } from 'lucide-react';
@@ -26,23 +29,14 @@ import {
   LANGUAGE_OPTIONS,
 } from '../../lib/multilingual';
 import { MarkdownView } from '../../components/MarkdownView';
-import { CursorClickLoader, StudyverseSpinner } from '../../components/Brand';
+import { StudyverseSpinner } from '../../components/Brand';
 import { MindMapView } from '../../components/notebook/StudioArtifactViews';
 import { SaveToNotebookButton } from '../../components/notebook/SaveToNotebookUI';
 import { useNotebookBridge } from '../../context/NotebookBridgeContext';
 import type { MindMapNode } from '../../types/notebook';
 import type { LanguageCode } from '../../types/studyverse';
 
-import { processStudyFile } from '../../lib/documentProcessor';
-import { ImageToTextBar } from '../../components/ImageToTextBar';
-
-async function extractUploadedFile(
-  file: File,
-  language: LanguageCode
-): Promise<{ title: string; content: string }> {
-  const processed = await processStudyFile(file, { language });
-  return { title: processed.title, content: processed.content };
-}
+const COUNT_PRESETS = [1, 5, 10, 15, 20, 25];
 
 /* =========================================================================
  * 1. SMART SUMMARIZER & 2. AI NOTES GENERATOR
@@ -53,9 +47,9 @@ export const SmartTextToolPage: React.FC<{ tool: 'summarize' | 'notes' }> = ({ t
   const [title, setTitle] = useState('');
   const [subject, setSubject] = useState(SUBJECTS[0]);
   const [style, setStyle] = useState(tool === 'notes' ? 'short' : 'short');
+  const [pointCount, setPointCount] = useState(5);
   const [content, setContent] = useState('');
   const [loading, setLoading] = useState(false);
-  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
   const [savedMsg, setSavedMsg] = useState('');
@@ -69,27 +63,10 @@ export const SmartTextToolPage: React.FC<{ tool: 'summarize' | 'notes' }> = ({ t
 
   const detected = useMemo(() => (content.trim() ? detectLanguage(content) : null), [content]);
 
-  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setError('');
-    setUploading(true);
-    try {
-      const extracted = await extractUploadedFile(file, language);
-      setTitle(extracted.title);
-      setContent(extracted.content);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not read uploaded file.');
-    } finally {
-      setUploading(false);
-    }
-  };
-
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (content.trim().length < 15) {
-      setError('Please upload a file or paste at least a short sentence of content.');
+      setError('Please paste at least a short sentence of text content.');
       return;
     }
     setError('');
@@ -102,6 +79,7 @@ export const SmartTextToolPage: React.FC<{ tool: 'summarize' | 'notes' }> = ({ t
         style,
         gradeLevel: profile?.gradeLevel || 10,
         language,
+        pointCount: Math.max(1, Math.min(25, Math.round(Number(pointCount) || 5))),
       });
       setResult(res);
       registerLatestDraft({
@@ -156,7 +134,7 @@ export const SmartTextToolPage: React.FC<{ tool: 'summarize' | 'notes' }> = ({ t
                 {tool === 'notes' ? 'AI Notes Generator' : 'Smart Summarizer'}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Upload PDF/image/audio/text or paste notes — get grounded output in English, Hinglish, Kannada, or any language.
+                Paste your notes or study text — get grounded output in English, Hinglish, Kannada, or any language.
               </p>
             </div>
           </div>
@@ -184,26 +162,13 @@ export const SmartTextToolPage: React.FC<{ tool: 'summarize' | 'notes' }> = ({ t
         </div>
 
         <form onSubmit={(e) => void handleGenerate(e)} className="space-y-4">
-          <div className="grid sm:grid-cols-3 gap-3">
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Optional title (e.g., Chapter 4: Photosynthesis)"
-              className="sm:col-span-2 rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] px-3.5 py-2.5 text-sm"
-            />
-            <label className={`inline-flex items-center justify-center gap-2 rounded-xl border border-dashed border-[#7047EB]/50 bg-[#7047EB]/5 px-4 py-2.5 text-xs font-bold text-[#7047EB] dark:text-[#C4B5FD] hover:bg-[#7047EB]/10 ${uploading ? 'opacity-60' : 'cursor-pointer'}`}>
-              {uploading ? <CursorClickLoader size="xs" /> : <Upload className="w-4 h-4" />}
-              {uploading ? 'Extracting...' : 'Upload PDF / Image / TXT'}
-              <input
-                type="file"
-                disabled={uploading}
-                onChange={(e) => void handleUpload(e)}
-                accept=".pdf,.docx,.txt,.md,.csv,image/*,audio/*"
-                className="hidden"
-              />
-            </label>
-          </div>
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Optional title (e.g., Chapter 4: Photosynthesis)"
+            className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] px-3.5 py-2.5 text-sm"
+          />
 
           <div className="flex flex-wrap gap-2">
             {styleOptions.map((opt) => (
@@ -222,28 +187,50 @@ export const SmartTextToolPage: React.FC<{ tool: 'summarize' | 'notes' }> = ({ t
             ))}
           </div>
 
-          <div className="space-y-2">
-            <ImageToTextBar
-              currentText={content}
-              buttonLabel="Upload Image (Auto OCR)"
-              onExtractedText={(text, meta) => {
-                setError('');
-                setContent(text);
-                if (!title.trim()) setTitle(meta.fileName.replace(/\.[^.]+$/, ''));
-              }}
-              onClearText={() => setContent('')}
-              onError={(msg) => setError(msg)}
-            />
-            <div className="relative">
-              <textarea
-                rows={6}
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                placeholder='Paste chapter content, upload an image above to auto-fill text, or write a prompt like "Is chapter ko easy words mein samjhao"...'
-                className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] p-4 text-sm focus:outline-none focus:ring-2 focus:ring-[#7047EB]"
-                required
-              />
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2">
+              How many key takeaways do you want to create?
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              {COUNT_PRESETS.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setPointCount(n)}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer tabular-nums ${
+                    pointCount === n
+                      ? 'bg-[#7047EB] text-white border-[#7047EB]'
+                      : 'border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] text-slate-700 dark:text-slate-200 hover:border-[#7047EB]/50'
+                  }`}
+                >
+                  {n}
+                </button>
+              ))}
+              <div className="inline-flex items-center gap-1.5 ml-1">
+                <span className="text-xs text-slate-500 dark:text-slate-400">Custom:</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={25}
+                  value={pointCount}
+                  onChange={(e) => setPointCount(Math.max(1, Math.min(25, Math.round(Number(e.target.value) || 1))))}
+                  className="w-20 rounded-lg border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] px-2.5 py-1.5 text-xs font-bold text-[#10152B] dark:text-white tabular-nums"
+                  aria-label="Custom number of key takeaways"
+                />
+                <span className="text-[11px] text-slate-400">(1–25)</span>
+              </div>
             </div>
+          </div>
+
+          <div className="space-y-2">
+            <textarea
+              rows={6}
+              value={content}
+              onChange={(e) => setContent(e.target.value)}
+              placeholder='Paste chapter content or write a prompt like "Is chapter ko easy words mein samjhao"...'
+              className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] p-4 text-sm focus:outline-none focus:ring-2 focus:ring-[#7047EB]"
+              required
+            />
           </div>
           {detected && language === 'auto' && (
             <p className="text-[11px] font-bold text-[#7047EB] dark:text-[#C4B5FD]">
@@ -256,7 +243,7 @@ export const SmartTextToolPage: React.FC<{ tool: 'summarize' | 'notes' }> = ({ t
           <div className="flex items-center gap-3">
             <button
               type="submit"
-              disabled={loading || uploading}
+              disabled={loading}
               className="inline-flex items-center gap-2 rounded-xl px-6 py-2.5 text-sm font-bold text-white sv-gradient-bg hover:opacity-95 disabled:opacity-50 cursor-pointer shadow-sm"
             >
               <Sparkles className="w-4 h-4" />
@@ -346,32 +333,32 @@ export const MindMapGeneratorPage: React.FC = () => {
   const { language, setLanguage, setRoute, recordStudyActivity } = useApp();
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
-  const [uploading, setUploading] = useState(false);
+  const [pairQ, setPairQ] = useState('');
+  const [pairA, setPairA] = useState('');
+  const [branchCount, setBranchCount] = useState(5);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [mindMap, setMindMap] = useState<MindMapNode | null>(null);
 
-  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const handleAddPairToMap = () => {
+    const q = pairQ.trim();
+    const a = pairA.trim();
+    if (!q && !a) return;
+    const block = `Question: ${q || '(Concept)'}\nAnswer: ${a || '(Details)'}`;
+    setContent((prev) => (prev.trim() ? `${prev.trim()}\n\n${block}` : block));
+    setPairQ('');
+    setPairA('');
     setError('');
-    setUploading(true);
-    try {
-      const extracted = await extractUploadedFile(file, language);
-      setTitle(extracted.title);
-      setContent(extracted.content);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not read file.');
-    } finally {
-      setUploading(false);
-    }
   };
 
   const handleBuild = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (content.trim().length < 10) {
-      setError('Enter a topic, paste notes, or upload a file to build a Mind Map.');
+    const combined =
+      pairQ.trim() || pairA.trim()
+        ? `${content.trim()}${content.trim() ? '\n\n' : ''}Question: ${pairQ.trim()}\nAnswer: ${pairA.trim()}`
+        : content.trim();
+    if (combined.length < 10) {
+      setError('Enter a topic, paste notes, or add a Question & Answer pair to build a Mind Map.');
       return;
     }
     setError('');
@@ -379,7 +366,8 @@ export const MindMapGeneratorPage: React.FC = () => {
     try {
       const res = await apiPost<{ title: string; mindMap?: MindMapNode }>('/api/notebook/studio', {
         type: 'mind_map',
-        sources: [{ id: 'mm-src', title: title.trim() || 'Mind Map Input', type: 'text', content: content.trim() }],
+        sources: [{ id: 'mm-src', title: title.trim() || 'Mind Map Input', type: 'text', content: combined }],
+        count: Math.max(1, Math.min(25, Math.round(Number(branchCount) || 5))),
         language,
       });
       if (!res.mindMap) throw new Error('Could not build mind map.');
@@ -403,7 +391,7 @@ export const MindMapGeneratorPage: React.FC = () => {
             <div>
               <h2 className="text-xl font-extrabold text-[#10152B] dark:text-white">Mind Map Generator</h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Upload PDF/image/notes or type a topic to generate an interactive concept tree in your preferred language.
+                Paste notes or add separate Question &amp; Answer pairs to generate an interactive concept tree.
               </p>
             </div>
           </div>
@@ -418,51 +406,105 @@ export const MindMapGeneratorPage: React.FC = () => {
           </select>
         </div>
 
-        <form onSubmit={(e) => void handleBuild(e)} className="space-y-3">
-          <div className="grid sm:grid-cols-3 gap-3">
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Central topic (optional)"
-              className="sm:col-span-2 rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] px-3.5 py-2.5 text-sm"
-            />
-            <label className={`inline-flex items-center justify-center gap-2 rounded-xl border border-dashed border-[#19B8A6]/60 bg-[#19B8A6]/8 px-4 py-2.5 text-xs font-bold text-[#0F9486] dark:text-[#5EEAD4] ${uploading ? 'opacity-60' : 'cursor-pointer'}`}>
-              {uploading ? <CursorClickLoader size="xs" /> : <Upload className="w-4 h-4" />}
-              {uploading ? 'Reading...' : 'Upload PDF / Image / TXT'}
-              <input
-                type="file"
-                disabled={uploading}
-                onChange={(e) => void handleUpload(e)}
-                accept=".pdf,.docx,.txt,.md,.csv,image/*,audio/*"
-                className="hidden"
-              />
-            </label>
-          </div>
-          <ImageToTextBar
-            currentText={content}
-            buttonLabel="Upload Image (Auto OCR)"
-            onExtractedText={(text, meta) => {
-              setError('');
-              setContent(text);
-              if (!title.trim()) setTitle(meta.fileName.replace(/\.[^.]+$/, ''));
-            }}
-            onClearText={() => setContent('')}
-            onError={(msg) => setError(msg)}
+        <form onSubmit={(e) => void handleBuild(e)} className="space-y-4">
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Central topic (optional, e.g., Photosynthesis)"
+            className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] px-3.5 py-2.5 text-sm"
           />
+
+          {/* Separate Question & Answer Paste Builder for Mind Maps */}
+          <div className="rounded-xl border border-[#19B8A6]/30 bg-[#19B8A6]/5 dark:bg-[#19B8A6]/10 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-extrabold text-[#0F9486] dark:text-[#5EEAD4]">
+                Add Separate Question &amp; Answer (Optional)
+              </span>
+              <button
+                type="button"
+                onClick={handleAddPairToMap}
+                disabled={!pairQ.trim() && !pairA.trim()}
+                className="inline-flex items-center gap-1 rounded-lg bg-[#19B8A6] text-white px-3 py-1.5 text-xs font-bold disabled:opacity-45 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add to Mind Map
+              </button>
+            </div>
+            <div className="grid md:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="block text-[11px] font-bold uppercase tracking-wide text-[#7047EB] dark:text-[#C4B5FD]">
+                  Question / Concept (Paste separately)
+                </label>
+                <textarea
+                  rows={2}
+                  value={pairQ}
+                  onChange={(e) => setPairQ(e.target.value)}
+                  placeholder="Paste question or key concept..."
+                  className="w-full rounded-xl border border-[#7047EB]/30 bg-white dark:bg-[#0B0F21] p-2.5 text-xs sm:text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-[11px] font-bold uppercase tracking-wide text-[#0F9486] dark:text-[#5EEAD4]">
+                  Answer / Details (Paste separately)
+                </label>
+                <textarea
+                  rows={2}
+                  value={pairA}
+                  onChange={(e) => setPairA(e.target.value)}
+                  placeholder="Paste answer or explanation..."
+                  className="w-full rounded-xl border border-[#19B8A6]/35 bg-white dark:bg-[#0B0F21] p-2.5 text-xs sm:text-sm"
+                />
+              </div>
+            </div>
+          </div>
+
           <textarea
             rows={4}
             value={content}
             onChange={(e) => setContent(e.target.value)}
-            placeholder="Paste notes, upload a photo above to auto-fill text, or describe a topic (e.g., Photosynthesis, Mughal Empire, Human Heart)..."
+            placeholder="Or paste notes / describe a topic directly (e.g., Photosynthesis, Mughal Empire, Human Heart)..."
             className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] p-3.5 text-sm"
-            required
           />
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2">
+              How many main branches do you want to create?
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              {COUNT_PRESETS.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setBranchCount(n)}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer tabular-nums ${
+                    branchCount === n
+                      ? 'bg-[#19B8A6] text-white border-[#19B8A6]'
+                      : 'border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] text-slate-700 dark:text-slate-200 hover:border-[#19B8A6]/50'
+                  }`}
+                >
+                  {n}
+                </button>
+              ))}
+              <div className="inline-flex items-center gap-1.5 ml-1">
+                <span className="text-xs text-slate-500 dark:text-slate-400">Custom:</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={25}
+                  value={branchCount}
+                  onChange={(e) => setBranchCount(Math.max(1, Math.min(25, Math.round(Number(e.target.value) || 1))))}
+                  className="w-20 rounded-lg border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] px-2.5 py-1.5 text-xs font-bold text-[#10152B] dark:text-white tabular-nums"
+                  aria-label="Custom number of mind map branches"
+                />
+                <span className="text-[11px] text-slate-400">(1–25)</span>
+              </div>
+            </div>
+          </div>
           {error && <p className="text-xs font-semibold text-rose-600">{error}</p>}
           <div className="flex items-center gap-3">
             <button
               type="submit"
-              disabled={loading || uploading}
+              disabled={loading}
               className="inline-flex items-center gap-2 rounded-xl px-6 py-2.5 text-sm font-bold text-white bg-gradient-to-r from-[#19B8A6] to-[#10B981] hover:opacity-95 disabled:opacity-50 cursor-pointer shadow-sm"
             >
               <GitBranch className="w-4 h-4" /> Generate Mind Map
@@ -508,7 +550,6 @@ export const TextToSpeechPage: React.FC = () => {
   const [pitch, setPitch] = useState(1);
   const [speaking, setSpeaking] = useState(false);
   const [paused, setPaused] = useState(false);
-  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -518,22 +559,6 @@ export const TextToSpeechPage: React.FC = () => {
   }, []);
 
   const detected = useMemo(() => (text.trim() ? detectLanguage(text) : null), [text]);
-
-  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setError('');
-    setUploading(true);
-    try {
-      const extracted = await extractUploadedFile(file, language);
-      setText(extracted.content.slice(0, 6000));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not extract file text.');
-    } finally {
-      setUploading(false);
-    }
-  };
 
   const handleSpeak = () => {
     if (!('speechSynthesis' in window)) {
@@ -591,7 +616,7 @@ export const TextToSpeechPage: React.FC = () => {
             <div>
               <h2 className="text-xl font-extrabold text-[#10152B] dark:text-white">Text-to-Speech Reader</h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Paste text, pick a saved note, or upload a PDF/photo and listen aloud in your selected language.
+                Paste text or pick a saved note and listen aloud in your selected language.
               </p>
             </div>
           </div>
@@ -607,45 +632,26 @@ export const TextToSpeechPage: React.FC = () => {
           </select>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <label className={`inline-flex items-center gap-1.5 rounded-xl border border-dashed border-[#FF914D]/70 bg-[#FF914D]/10 px-3.5 py-2 text-xs font-bold text-[#D96B27] dark:text-[#FDBA74] ${uploading ? 'opacity-60' : 'cursor-pointer'}`}>
-            {uploading ? <CursorClickLoader size="xs" /> : <Upload className="w-3.5 h-3.5" />}
-            {uploading ? 'Reading file...' : 'Load from PDF / Image / TXT'}
-            <input
-              type="file"
-              disabled={uploading}
-              onChange={(e) => void handleUpload(e)}
-              accept=".pdf,.docx,.txt,.md,.csv,image/*"
-              className="hidden"
-            />
-          </label>
-          {notes.slice(0, 3).map((n) => (
-            <button
-              key={n.id}
-              type="button"
-              onClick={() => setText(n.content)}
-              className="rounded-xl border border-[#E4E7F5] dark:border-[#222B52] px-3 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:border-[#7047EB] cursor-pointer truncate max-w-[180px]"
-            >
-              Note: {n.title}
-            </button>
-          ))}
-        </div>
+        {notes.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            {notes.slice(0, 4).map((n) => (
+              <button
+                key={n.id}
+                type="button"
+                onClick={() => setText(n.content)}
+                className="rounded-xl border border-[#E4E7F5] dark:border-[#222B52] px-3 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:border-[#7047EB] cursor-pointer truncate max-w-[180px]"
+              >
+                Note: {n.title}
+              </button>
+            ))}
+          </div>
+        )}
 
-        <ImageToTextBar
-          currentText={text}
-          buttonLabel="Upload Image (Auto OCR)"
-          onExtractedText={(extracted) => {
-            setError('');
-            setText(extracted);
-          }}
-          onClearText={() => setText('')}
-          onError={(msg) => setError(msg)}
-        />
         <textarea
           rows={7}
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="Paste notes, answers, or upload a photo above to auto-fill text for Read Aloud..."
+          placeholder="Paste notes or answers here for Read Aloud..."
           className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] p-4 text-sm leading-relaxed"
         />
 
@@ -739,7 +745,56 @@ export const TextToSpeechPage: React.FC = () => {
  * 5. GAMIFICATION (Real XP, Levels, Badges & Daily Quests)
  * ========================================================================= */
 export const GamificationPage: React.FC = () => {
-  const { profile, quizResults, flashcards, tasks, notes, setRoute } = useApp();
+  const { profile, quizResults, flashcards, tasks, notes, setRoute, recordStudyActivity } = useApp();
+
+  // Interactive Text Q&A Study Game (separate Question paste & Answer paste)
+  const [gameQ, setGameQ] = useState('');
+  const [gameA, setGameA] = useState('');
+  const [gamePairs, setGamePairs] = useState<Array<{ question: string; answer: string }>>([]);
+  const [gameActive, setGameActive] = useState(false);
+  const [gameIndex, setGameIndex] = useState(0);
+  const [gameGuess, setGameGuess] = useState('');
+  const [gameRevealed, setGameRevealed] = useState(false);
+  const [gameScore, setGameScore] = useState(0);
+  const [gameDone, setGameDone] = useState(false);
+
+  const addGamePair = () => {
+    if (!gameQ.trim() || !gameA.trim() || gamePairs.length >= 25) return;
+    setGamePairs((prev) => [...prev, { question: gameQ.trim(), answer: gameA.trim() }]);
+    setGameQ('');
+    setGameA('');
+  };
+
+  const startGame = () => {
+    const next =
+      gameQ.trim() && gameA.trim() && gamePairs.length < 25
+        ? [...gamePairs, { question: gameQ.trim(), answer: gameA.trim() }]
+        : gamePairs;
+    if (!next.length) return;
+    setGamePairs(next.slice(0, 25));
+    setGameQ('');
+    setGameA('');
+    setGameIndex(0);
+    setGameGuess('');
+    setGameRevealed(false);
+    setGameScore(0);
+    setGameDone(false);
+    setGameActive(true);
+  };
+
+  const markRound = (gotIt: boolean) => {
+    if (gotIt) {
+      setGameScore((s) => s + 1);
+      void recordStudyActivity(2, 0);
+    }
+    if (gameIndex + 1 >= gamePairs.length) {
+      setGameDone(true);
+    } else {
+      setGameIndex((i) => i + 1);
+      setGameGuess('');
+      setGameRevealed(false);
+    }
+  };
 
   const xp = useMemo(() => {
     const lessonXp = (profile?.lessonsCompleted || 0) * 40;
@@ -854,6 +909,174 @@ export const GamificationPage: React.FC = () => {
             ))}
           </div>
         </div>
+      </div>
+
+      {/* Quick Q&A Study Game (Separate Question & Answer Paste) */}
+      <div className="rounded-2xl bg-white dark:bg-[#131936] border border-[#E4E7F5] dark:border-[#222B52] p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="sv-squircle-icon w-9 h-9 bg-gradient-to-br from-[#FF914D] to-[#E83E8C] text-white flex items-center justify-center shadow-xs">
+              <Gamepad2 className="w-4.5 h-4.5" />
+            </span>
+            <div>
+              <h3 className="text-base font-extrabold text-[#10152B] dark:text-white">Quick Q&amp;A Study Game</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Paste your Question and Answer separately, then play a quick recall challenge.
+              </p>
+            </div>
+          </div>
+          {gameActive && (
+            <button
+              type="button"
+              onClick={() => {
+                setGameActive(false);
+                setGameDone(false);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E4E7F5] dark:border-[#222B52] px-3 py-1.5 text-xs font-bold text-slate-600 dark:text-slate-300 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> Edit Q&amp;A
+            </button>
+          )}
+        </div>
+
+        {!gameActive ? (
+          <div className="space-y-4">
+            <div className="grid md:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="block text-[11px] font-bold uppercase tracking-wide text-[#7047EB] dark:text-[#C4B5FD]">
+                  Question (Paste separately)
+                </label>
+                <textarea
+                  rows={2}
+                  value={gameQ}
+                  onChange={(e) => setGameQ(e.target.value)}
+                  placeholder="Paste or type a question..."
+                  className="w-full rounded-xl border border-[#7047EB]/35 bg-[#F5F6FC] dark:bg-[#0B0F21] p-2.5 text-sm text-[#10152B] dark:text-white"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-[11px] font-bold uppercase tracking-wide text-[#0F9486] dark:text-[#5EEAD4]">
+                  Answer (Paste separately)
+                </label>
+                <textarea
+                  rows={2}
+                  value={gameA}
+                  onChange={(e) => setGameA(e.target.value)}
+                  placeholder="Paste or type the matching answer..."
+                  className="w-full rounded-xl border border-[#19B8A6]/35 bg-[#F5F6FC] dark:bg-[#0B0F21] p-2.5 text-sm text-[#10152B] dark:text-white"
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={addGamePair}
+                disabled={!gameQ.trim() || !gameA.trim() || gamePairs.length >= 25}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#7047EB]/40 px-4 py-2 text-xs font-bold text-[#7047EB] dark:text-[#C4B5FD] disabled:opacity-45 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add Pair ({gamePairs.length}/25)
+              </button>
+              <button
+                type="button"
+                onClick={startGame}
+                disabled={!gamePairs.length && (!gameQ.trim() || !gameA.trim())}
+                className="inline-flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-bold text-white sv-gradient-bg disabled:opacity-45 cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5" /> Start Game ({Math.min(25, gamePairs.length + (gameQ.trim() && gameA.trim() && gamePairs.length < 25 ? 1 : 0))})
+              </button>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">Up to 25 pairs · Text-only · 0 credits</span>
+            </div>
+            {gamePairs.length > 0 && (
+              <ul className="divide-y divide-[#E4E7F5] dark:divide-[#222B52] rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F8F9FD] dark:bg-[#0B0F21] max-h-48 overflow-y-auto">
+                {gamePairs.map((p, idx) => (
+                  <li key={idx} className="px-3.5 py-2.5 flex items-start justify-between gap-2 text-xs">
+                    <div className="min-w-0 flex-1">
+                      <span className="font-bold text-[#7047EB] dark:text-[#C4B5FD]">Q{idx + 1}:</span>{' '}
+                      <span className="font-semibold text-[#10152B] dark:text-white">{p.question}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setGamePairs((prev) => prev.filter((_, i) => i !== idx))}
+                      className="text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"
+                      aria-label="Remove game question"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ) : gameDone ? (
+          <div className="rounded-xl bg-[#F5F6FC] dark:bg-[#0B0F21] p-6 text-center space-y-3">
+            <div className="text-2xl font-extrabold text-[#10152B] dark:text-white tabular-nums">
+              Score: {gameScore} / {gamePairs.length}
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {gameScore === gamePairs.length ? 'Perfect round! Great memory.' : 'Nice try! Replay to master every pair.'}
+            </p>
+            <button
+              type="button"
+              onClick={startGame}
+              className="inline-flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-bold text-white sv-gradient-bg cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> Play Again
+            </button>
+          </div>
+        ) : (
+          <div className="rounded-xl bg-[#F5F6FC] dark:bg-[#0B0F21] p-5 space-y-4">
+            <div className="flex items-center justify-between text-xs font-bold">
+              <span className="text-[#7047EB] dark:text-[#C4B5FD]">
+                Round {gameIndex + 1} of {gamePairs.length}
+              </span>
+              <span className="text-[#0F9486] dark:text-[#5EEAD4] tabular-nums">Score: {gameScore}</span>
+            </div>
+            <div className="text-base font-extrabold text-[#10152B] dark:text-white">
+              {gamePairs[gameIndex]?.question}
+            </div>
+            <textarea
+              rows={2}
+              value={gameGuess}
+              onChange={(e) => setGameGuess(e.target.value)}
+              placeholder="Type your guess before revealing the answer..."
+              className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-white dark:bg-[#131936] p-3 text-sm text-[#10152B] dark:text-white"
+            />
+            {!gameRevealed ? (
+              <button
+                type="button"
+                onClick={() => setGameRevealed(true)}
+                className="rounded-xl px-5 py-2 text-xs font-bold text-white sv-gradient-bg cursor-pointer"
+              >
+                Reveal Answer
+              </button>
+            ) : (
+              <div className="space-y-3">
+                <div className="rounded-xl bg-white dark:bg-[#131936] border border-[#19B8A6]/35 p-3.5 text-sm">
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-[#0F9486] dark:text-[#5EEAD4] mb-1">
+                    Correct Answer
+                  </div>
+                  <p className="text-[#10152B] dark:text-white whitespace-pre-wrap">{gamePairs[gameIndex]?.answer}</p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => markRound(true)}
+                    className="rounded-xl bg-emerald-600 text-white px-4 py-2 text-xs font-bold cursor-pointer"
+                  >
+                    I Got It (+1)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => markRound(false)}
+                    className="rounded-xl border border-rose-300 dark:border-rose-700 text-rose-600 dark:text-rose-300 px-4 py-2 text-xs font-bold cursor-pointer"
+                  >
+                    Need Practice
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

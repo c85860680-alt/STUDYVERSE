@@ -3,12 +3,10 @@ import { BellRing, CalendarDays, CheckCircle2, Circle, ListTodo, Plus, Trash2 } 
 import { useApp } from '../../context/AppContext';
 import { SUBJECTS } from '../../data/catalog';
 import { SaveToNotebookButton } from '../../components/notebook/SaveToNotebookUI';
-import { StudyFileUploadButton } from '../../components/FileUploadButton';
 
 export const PlannerToolsPage: React.FC<{ mode: 'planner' | 'reminders' }> = ({ mode }) => {
-  const { language, tasks, saveTask, updateTask, deleteTask, reminders, saveReminder, toggleReminder, deleteReminder } = useApp();
+  const { tasks, saveTask, updateTask, deleteTask, reminders, saveReminder, toggleReminder, deleteReminder } = useApp();
   const [view, setView] = useState<'list' | 'calendar'>('list');
-  const [uploadNotice, setUploadNotice] = useState('');
 
   // Task form
   const [title, setTitle] = useState('');
@@ -96,18 +94,6 @@ export const PlannerToolsPage: React.FC<{ mode: 'planner' | 'reminders' }> = ({ 
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <StudyFileUploadButton
-              compact
-              language={language}
-              label="Upload Schedule"
-              onExtracted={(res) => {
-                const firstLine = res.content.split('\n').map((l) => l.trim()).find(Boolean) || res.title;
-                setRemTitle(firstLine.replace(/^[-*•\d.)\s]+/, '').slice(0, 100));
-                setUploadNotice(`Loaded "${res.fileName}" into the reminder title — review time and click Add.`);
-                setTimeout(() => setUploadNotice(''), 4500);
-              }}
-              onError={(msg) => setUploadNotice(msg)}
-            />
             {reminders.length > 0 && (
               <SaveToNotebookButton
                 compact
@@ -138,12 +124,6 @@ export const PlannerToolsPage: React.FC<{ mode: 'planner' | 'reminders' }> = ({ 
             </button>
           </div>
         </div>
-
-        {uploadNotice && (
-          <div className="rounded-xl bg-[#7047EB]/10 border border-[#7047EB]/30 px-4 py-2.5 text-xs font-medium text-[#7047EB] dark:text-[#C4B5FD]">
-            {uploadNotice}
-          </div>
-        )}
 
         <form
           onSubmit={(e) => void handleAddReminder(e)}
@@ -253,37 +233,6 @@ export const PlannerToolsPage: React.FC<{ mode: 'planner' | 'reminders' }> = ({ 
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <StudyFileUploadButton
-            compact
-            language={language}
-            label="Upload Syllabus"
-            onExtracted={async (res) => {
-              const lines = res.content
-                .split('\n')
-                .map((l) => l.replace(/^[-*•\d.)\s]+/, '').trim())
-                .filter((l) => l.length >= 4 && l.length <= 100)
-                .slice(0, 6);
-              if (lines.length > 0) {
-                for (const item of lines) {
-                  await saveTask({
-                    title: item,
-                    subject,
-                    dueDate,
-                    startTime,
-                    durationMinutes: Number(durationMinutes) || 30,
-                    priority,
-                    completed: false,
-                  });
-                }
-                setUploadNotice(`Added ${lines.length} study task(s) from ${res.fileName}.`);
-              } else {
-                setTitle(res.title.replace(/\.[^.]+$/, ''));
-                setUploadNotice(`Loaded "${res.fileName}" into the task title.`);
-              }
-              setTimeout(() => setUploadNotice(''), 4500);
-            }}
-            onError={(msg) => setUploadNotice(msg)}
-          />
           {tasks.length > 0 && (
             <SaveToNotebookButton
               compact
@@ -319,12 +268,6 @@ export const PlannerToolsPage: React.FC<{ mode: 'planner' | 'reminders' }> = ({ 
           </div>
         </div>
       </div>
-
-      {uploadNotice && (
-        <div className="rounded-xl bg-[#7047EB]/10 border border-[#7047EB]/30 px-4 py-2.5 text-xs font-medium text-[#7047EB] dark:text-[#C4B5FD]">
-          {uploadNotice}
-        </div>
-      )}
 
       {/* Add Task */}
       <form

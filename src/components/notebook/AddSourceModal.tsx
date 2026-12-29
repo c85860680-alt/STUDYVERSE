@@ -2,23 +2,18 @@ import React, { useState } from 'react';
 import {
   FileText,
   Globe,
-  Headphones,
-  Image as ImageIcon,
   Link2,
   Plus,
   Search,
-  Upload,
   X,
 } from 'lucide-react';
 import { apiPost } from '../../lib/api';
-import { processStudyFile, type UploadProgress } from '../../lib/documentProcessor';
 import { makeNotebookId } from '../../lib/notebookStore';
-import { ImageToTextBar } from '../ImageToTextBar';
 import { CursorClickLoader } from '../Brand';
 import type { LanguageCode } from '../../types/studyverse';
 import type { NotebookSource, SourceType } from '../../types/notebook';
 
-type Tab = 'upload' | 'url' | 'text' | 'discover';
+type Tab = 'url' | 'text' | 'discover';
 
 interface AddSourceModalProps {
   initialTab?: Tab;
@@ -28,7 +23,7 @@ interface AddSourceModalProps {
 }
 
 export const AddSourceModal: React.FC<AddSourceModalProps> = ({
-  initialTab = 'upload',
+  initialTab = 'text',
   language,
   onClose,
   onAdd,
@@ -40,7 +35,6 @@ export const AddSourceModal: React.FC<AddSourceModalProps> = ({
   const [discoverQuery, setDiscoverQuery] = useState('');
   const [discoverResults, setDiscoverResults] = useState<{ overview: string; sources: Array<{ url: string; title: string }> } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState<UploadProgress | null>(null);
   const [importingUrl, setImportingUrl] = useState('');
   const [error, setError] = useState('');
 
@@ -61,39 +55,6 @@ export const AddSourceModal: React.FC<AddSourceModalProps> = ({
       createdAtMs: Date.now(),
     });
     onClose();
-  };
-
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setError('');
-    setBusy(true);
-    setProgress({ stage: 'validating', percent: 4, message: 'Checking file...' });
-    try {
-      const processed = await processStudyFile(file, {
-        language,
-        onProgress: (p) => setProgress({ ...p, percent: Math.min(82, Math.round(p.percent * 0.82)) }),
-      });
-      setProgress({ stage: 'analyzing', percent: 90, message: 'Building Source Guide...' });
-      const guideKind = processed.sourceType === 'pdf' ? 'pdf' : processed.sourceType === 'docx' ? 'docx' : 'text';
-      const res = await apiPost<{ title: string; content: string; summary: string; keyTopics: string[] }>(
-        '/api/notebook/extract-source',
-        {
-          kind: guideKind,
-          title: processed.title,
-          content: processed.content,
-          language,
-        }
-      );
-      const mappedType: SourceType = processed.sourceType === 'docx' ? 'text' : processed.sourceType;
-      finishAdd(res, mappedType);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to process file.');
-    } finally {
-      setBusy(false);
-      setProgress(null);
-    }
   };
 
   const handlePasteSubmit = async (e: React.FormEvent) => {
@@ -210,9 +171,8 @@ export const AddSourceModal: React.FC<AddSourceModalProps> = ({
         {/* Tabs */}
         <div className="px-6 pt-4 flex flex-wrap gap-2">
           {[
-            { id: 'upload' as Tab, label: 'Upload File', icon: Upload },
+            { id: 'text' as Tab, label: 'Paste Text', icon: FileText },
             { id: 'url' as Tab, label: 'Website URL', icon: Link2 },
-            { id: 'text' as Tab, label: 'Copied Text', icon: FileText },
             { id: 'discover' as Tab, label: 'Discover Web', icon: Globe },
           ].map((item) => (
             <button
@@ -232,56 +192,6 @@ export const AddSourceModal: React.FC<AddSourceModalProps> = ({
         </div>
 
         <div className="p-6 overflow-y-auto flex-1 space-y-4">
-          {tab === 'upload' && (
-            <label className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#7047EB]/40 bg-[#F5F6FC] dark:bg-[#0B0F21] p-10 text-center cursor-pointer hover:border-[#7047EB] transition">
-              {busy ? (
-                <div className="w-full max-w-xs">
-                  <div className="mb-4 flex justify-center">
-                    <CursorClickLoader size="md" />
-                  </div>
-                  <p className="text-sm font-bold text-[#10152B] dark:text-white">
-                    {progress?.message || 'Extracting & building Source Guide...'}
-                  </p>
-                  {progress && (
-                    <div className="mt-3 h-2 rounded-full bg-[#E4E7F5] dark:bg-[#222B52] overflow-hidden">
-                      <div
-                        className="h-full sv-gradient-bg transition-all duration-300"
-                        style={{ width: `${Math.max(4, Math.min(100, progress.percent))}%` }}
-                      />
-                    </div>
-                  )}
-                  <p className="text-[11px] text-slate-500 mt-1.5">
-                    {progress ? `${progress.percent}% complete` : 'Preserving page order and headings'}
-                  </p>
-                </div>
-              ) : (
-                <>
-                  <div className="sv-squircle-icon w-14 h-14 sv-gradient-bg text-white flex items-center justify-center shadow-lg mb-3">
-                    <Upload className="w-6 h-6" />
-                  </div>
-                  <p className="text-sm font-bold text-[#10152B] dark:text-white">
-                    Click to upload a source file
-                  </p>
-                  <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-                    Supports PDF, DOCX, TXT, Markdown, CSV, Images (auto-compressed OCR), and Audio
-                  </p>
-                  <div className="mt-4 flex flex-wrap justify-center gap-3 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    <span className="inline-flex items-center gap-1"><FileText className="w-3.5 h-3.5 text-[#3978F6]" /> PDF / DOCX</span>
-                    <span className="inline-flex items-center gap-1"><ImageIcon className="w-3.5 h-3.5 text-[#E83E8C]" /> Handwritten OCR</span>
-                    <span className="inline-flex items-center gap-1"><Headphones className="w-3.5 h-3.5 text-[#19B8A6]" /> Audio Notes</span>
-                  </div>
-                </>
-              )}
-              <input
-                type="file"
-                disabled={busy}
-                onChange={handleFileChange}
-                accept=".pdf,.docx,.txt,.md,.csv,image/*,audio/*"
-                className="hidden"
-              />
-            </label>
-          )}
-
           {tab === 'url' && (
             <form onSubmit={handleUrlSubmit} className="space-y-4">
               <div>
@@ -330,23 +240,11 @@ export const AddSourceModal: React.FC<AddSourceModalProps> = ({
               </div>
               <div className="space-y-2">
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">Paste Text Content</label>
-                <ImageToTextBar
-                  compact
-                  currentText={textContent}
-                  buttonLabel="Upload Image (Auto OCR)"
-                  onExtractedText={(text, meta) => {
-                    setError('');
-                    setTextContent(text);
-                    if (!title.trim()) setTitle(meta.fileName.replace(/\.[^.]+$/, ''));
-                  }}
-                  onClearText={() => setTextContent('')}
-                  onError={(msg) => setError(msg)}
-                />
                 <textarea
                   rows={7}
                   value={textContent}
                   onChange={(e) => setTextContent(e.target.value)}
-                  placeholder="Paste notes, drop a photo above to auto-fill text, or insert textbook excerpts..."
+                  placeholder="Paste notes or textbook excerpts..."
                   className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] px-4 py-3 text-sm text-[#10152B] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#7047EB]"
                   required
                 />

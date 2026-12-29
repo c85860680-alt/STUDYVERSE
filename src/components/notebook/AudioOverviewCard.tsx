@@ -7,14 +7,11 @@ import {
   Play,
   Send,
   Sparkles,
-  Upload,
 } from 'lucide-react';
 import { apiPost } from '../../lib/api';
-import { processStudyFile } from '../../lib/documentProcessor';
-import { makeNotebookId } from '../../lib/notebookStore';
 import { CursorClickLoader } from '../Brand';
 import type { LanguageCode } from '../../types/studyverse';
-import type { AudioDialogueLine, AudioOverviewData, NotebookSource, SourceType } from '../../types/notebook';
+import type { AudioDialogueLine, AudioOverviewData, NotebookSource } from '../../types/notebook';
 
 interface AudioOverviewCardProps {
   selectedSources: NotebookSource[];
@@ -30,7 +27,6 @@ export const AudioOverviewCard: React.FC<AudioOverviewCardProps> = ({
   language,
   overview,
   onSaveOverview,
-  onAddSource,
   onRequestUpload,
 }) => {
   const [focusPrompt, setFocusPrompt] = useState('');
@@ -105,7 +101,7 @@ export const AudioOverviewCard: React.FC<AudioOverviewCardProps> = ({
 
   const handleGenerate = async () => {
     if (!selectedSources.length) {
-      setError('Select a source or upload a file below first.');
+      setError('Select a source or add text / URL first.');
       return;
     }
     setError('');
@@ -115,52 +111,6 @@ export const AudioOverviewCard: React.FC<AudioOverviewCardProps> = ({
       await generateFromSources(selectedSources);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to generate Audio Overview.');
-    } finally {
-      setGenerating(false);
-      setUploadStatus('');
-    }
-  };
-
-  const handleUploadAndGenerate = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setError('');
-    setGenerating(true);
-    setUploadStatus('Processing file...');
-    try {
-      const processed = await processStudyFile(file, {
-        language,
-        onProgress: (p) => setUploadStatus(`${p.percent}% · ${p.message}`),
-      });
-      setUploadStatus('Building Source Guide...');
-      const guideKind = processed.sourceType === 'pdf' ? 'pdf' : processed.sourceType === 'docx' ? 'docx' : 'text';
-      const extractRes = await apiPost<{ title: string; content: string; summary: string; keyTopics: string[] }>(
-        '/api/notebook/extract-source',
-        {
-          kind: guideKind,
-          title: processed.title,
-          content: processed.content,
-          language,
-        }
-      );
-      const mappedType: SourceType = processed.sourceType === 'docx' ? 'text' : processed.sourceType;
-
-      const newSource: NotebookSource = {
-        id: makeNotebookId('src'),
-        title: extractRes.title,
-        type: mappedType,
-        content: extractRes.content,
-        summary: extractRes.summary,
-        keyTopics: extractRes.keyTopics,
-        selected: true,
-        createdAtMs: Date.now(),
-      };
-      onAddSource?.(newSource);
-      setUploadStatus('Recording podcast...');
-      await generateFromSources([newSource]);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not analyze uploaded file.');
     } finally {
       setGenerating(false);
       setUploadStatus('');
@@ -267,30 +217,18 @@ export const AudioOverviewCard: React.FC<AudioOverviewCardProps> = ({
         </button>
       </div>
 
-      {/* Direct upload option for Audio Overview */}
-      <div className="flex items-center justify-between gap-2 text-[11px]">
-        <label className={`inline-flex items-center gap-1.5 font-bold text-[#7047EB] dark:text-[#C4B5FD] hover:underline ${generating ? 'opacity-50 pointer-events-none' : 'cursor-pointer'}`}>
-          <Upload className="w-3.5 h-3.5" />
-          Upload file &amp; record
-          <input
-            type="file"
-            disabled={generating}
-            onChange={handleUploadAndGenerate}
-            accept=".pdf,.docx,.txt,.md,.csv,image/*,audio/*"
-            className="hidden"
-          />
-        </label>
-        {onRequestUpload && (
+      {onRequestUpload && (
+        <div className="flex items-center justify-end text-[11px]">
           <button
             type="button"
             disabled={generating}
             onClick={onRequestUpload}
-            className="font-semibold text-slate-500 dark:text-slate-400 hover:text-[#7047EB] dark:hover:text-[#C4B5FD] cursor-pointer"
+            className="font-bold text-[#7047EB] dark:text-[#C4B5FD] hover:underline cursor-pointer"
           >
-            Paste / URL
+            Add text / URL source
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {error && (
         <p className="text-[11px] font-medium text-rose-600 dark:text-rose-300">{error}</p>

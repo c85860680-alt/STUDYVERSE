@@ -348,7 +348,7 @@ export const AuthPage: React.FC = () => {
                 {busy ? 'Checking Guest Slot...' : 'Continue as Guest (Single Slot)'}
               </button>
               <p className="mt-2 text-center text-[11px] text-slate-500 dark:text-slate-400">
-                Includes 50 guest credits · 1 active guest slot globally · resets after 12h only when balance reaches 0.
+                Includes all features &amp; 50 guest credits (2 credits per question) · resets after 12h only when balance reaches 0.
               </p>
             </div>
           </div>

@@ -1,12 +1,15 @@
-import React, { useState } from 'react';
-import { CheckCircle2, AlertTriangle, Lightbulb } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { CheckCircle2, AlertTriangle, Info, Lightbulb, ScanText } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { SUBJECTS } from '../../data/catalog';
 import { apiPost } from '../../lib/api';
 import { StudyverseSpinner } from '../../components/Brand';
 import { SaveToNotebookButton } from '../../components/notebook/SaveToNotebookUI';
-import { StudyFileUploadButton } from '../../components/FileUploadButton';
-import { ImageToTextBar } from '../../components/ImageToTextBar';
+import {
+  consumePendingQAFill,
+  FILL_QA_EVENT,
+  OPEN_TEXT_QA_EVENT,
+} from '../../components/GlobalTextQAOption';
 
 interface CheckResult {
   score: number;
@@ -25,6 +28,28 @@ export const AnswerCheckerPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<CheckResult | null>(null);
+
+  useEffect(() => {
+    const pending = consumePendingQAFill();
+    if (pending) {
+      if (pending.question) setQuestion(pending.question.slice(0, 2000));
+      if (pending.answer) setStudentAnswer(pending.answer.slice(0, 4000));
+      setError('');
+      setResult(null);
+    }
+
+    const onFillQA = (ev: Event) => {
+      const custom = ev as CustomEvent<{ question?: string; answer?: string }>;
+      if (!custom.detail) return;
+      if (custom.detail.question) setQuestion(custom.detail.question.slice(0, 2000));
+      if (custom.detail.answer) setStudentAnswer(custom.detail.answer.slice(0, 4000));
+      setError('');
+      setResult(null);
+    };
+
+    window.addEventListener(FILL_QA_EVENT, onFillQA);
+    return () => window.removeEventListener(FILL_QA_EVENT, onFillQA);
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,72 +95,52 @@ export const AnswerCheckerPage: React.FC = () => {
           </select>
         </div>
 
+        <div className="mt-4 rounded-xl bg-[#7047EB]/8 dark:bg-[#7047EB]/18 border border-[#7047EB]/30 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <Info className="w-4 h-4 text-[#7047EB] dark:text-[#C4B5FD] shrink-0 mt-0.5" />
+            <p className="text-xs leading-relaxed text-[#2D235C] dark:text-[#E2DCFF]">
+              <span className="font-extrabold">Note:</span> Paste your Question and Answer in the separate boxes below, or use the{' '}
+              <span className="font-extrabold">Text</span> option if the words{' '}
+              <span className="font-extrabold underline decoration-[#7047EB]/60">&ldquo;Question&rdquo;</span>{' '}
+              and{' '}
+              <span className="font-extrabold underline decoration-[#7047EB]/60">&ldquo;Answer&rdquo;</span>{' '}
+              are written in your pasted text.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent(OPEN_TEXT_QA_EVENT))}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold text-white sv-gradient-bg hover:opacity-95 transition cursor-pointer shrink-0 shadow-xs"
+          >
+            <ScanText className="w-3.5 h-3.5 shrink-0" />
+            Text · Separate Q&amp;A
+          </button>
+        </div>
+
         <form onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-4">
           <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">Question</label>
-              <StudyFileUploadButton
-                compact
-                language={language}
-                label="Upload PDF / File"
-                onExtracted={(res) => {
-                  setError('');
-                  setQuestion(res.content.slice(0, 2000));
-                }}
-                onError={(msg) => setError(msg)}
-              />
-            </div>
-            <ImageToTextBar
-              compact
-              currentText={question}
-              buttonLabel="Upload Question Photo"
-              onExtractedText={(text) => {
-                setError('');
-                setQuestion(text.slice(0, 2000));
-              }}
-              onClearText={() => setQuestion('')}
-              onError={(msg) => setError(msg)}
-            />
+            <label className="block text-xs font-bold uppercase tracking-wide text-[#7047EB] dark:text-[#C4B5FD]">
+              Question (Paste separately)
+            </label>
             <textarea
               rows={2}
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
-              placeholder="e.g., Why does a concave mirror form a real image when an object is placed beyond the focus?"
-              className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] p-3 text-sm text-[#10152B] dark:text-white"
+              placeholder="Paste or type your question here, e.g., Why does a concave mirror form a real image when an object is placed beyond the focus?"
+              className="w-full rounded-xl border border-[#7047EB]/30 dark:border-[#7047EB]/40 bg-[#F5F6FC] dark:bg-[#0B0F21] p-3 text-sm text-[#10152B] dark:text-white"
               required
             />
           </div>
           <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">Your Answer</label>
-              <StudyFileUploadButton
-                compact
-                language={language}
-                label="Upload PDF / File"
-                onExtracted={(res) => {
-                  setError('');
-                  setStudentAnswer(res.content.slice(0, 4000));
-                }}
-                onError={(msg) => setError(msg)}
-              />
-            </div>
-            <ImageToTextBar
-              compact
-              currentText={studentAnswer}
-              buttonLabel="Upload Answer Photo"
-              onExtractedText={(text) => {
-                setError('');
-                setStudentAnswer(text.slice(0, 4000));
-              }}
-              onClearText={() => setStudentAnswer('')}
-              onError={(msg) => setError(msg)}
-            />
+            <label className="block text-xs font-bold uppercase tracking-wide text-[#0F9486] dark:text-[#5EEAD4]">
+              Your Answer (Paste separately)
+            </label>
             <textarea
               rows={4}
               value={studentAnswer}
               onChange={(e) => setStudentAnswer(e.target.value)}
-              placeholder="Write your full answer here or upload a photo above to auto-fill your handwritten answer..."
-              className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] p-3 text-sm text-[#10152B] dark:text-white"
+              placeholder="Paste or write your full answer here..."
+              className="w-full rounded-xl border border-[#19B8A6]/30 dark:border-[#19B8A6]/40 bg-[#F5F6FC] dark:bg-[#0B0F21] p-3 text-sm text-[#10152B] dark:text-white"
               required
             />
           </div>

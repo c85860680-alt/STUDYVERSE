@@ -16,7 +16,6 @@ import { db, isFirebaseConfigured, makeSafeId } from '../../lib/firebase';
 import { useApp } from '../../context/AppContext';
 import { SUBJECTS } from '../../data/catalog';
 import { SaveToNotebookButton } from '../../components/notebook/SaveToNotebookUI';
-import { StudyFileUploadButton } from '../../components/FileUploadButton';
 import type { GroupMessageItem, StudyGroupItem } from '../../types/studyverse';
 
 function toMs(val: unknown): number {
@@ -24,7 +23,7 @@ function toMs(val: unknown): number {
 }
 
 export const GroupStudyPage: React.FC = () => {
-  const { firebaseUser, profile, language, setRoute } = useApp();
+  const { firebaseUser, profile, setRoute } = useApp();
   const [groups, setGroups] = useState<StudyGroupItem[]>([]);
   const [selectedGroup, setSelectedGroup] = useState<StudyGroupItem | null>(null);
   const [messages, setMessages] = useState<GroupMessageItem[]>([]);
@@ -323,17 +322,6 @@ export const GroupStudyPage: React.FC = () => {
                   <option value="message">Message</option>
                   <option value="note">Note</option>
                 </select>
-                <StudyFileUploadButton
-                  compact
-                  language={language}
-                  label="Upload"
-                  onExtracted={(res) => {
-                    setError('');
-                    setKind('note');
-                    setDraft(res.content.slice(0, 2000));
-                  }}
-                  onError={(msg) => setError(msg)}
-                />
                 <input
                   type="text"
                   value={draft}

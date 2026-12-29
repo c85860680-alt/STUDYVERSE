@@ -111,51 +111,36 @@ export interface CreditDatabase {
   feature_credit_costs: Record<string, number>;
 }
 
-export const DEFAULT_GUEST_ALLOWED_FEATURES: string[] = [
-  'ai-tutor',
-  'doubt-solver',
-  'homework-helper',
-  'notes-generator',
-  'notes-to-quiz',
-  'smart-summarizer',
-];
-
-export const DEFAULT_GUEST_FEATURE_LIMITS: Record<string, number> = {
-  'ai-tutor': 10,
-  'doubt-solver': 10,
-  'homework-helper': 10,
-  'notes-generator': 5,
-  'notes-to-quiz': 5,
-  'smart-summarizer': 5,
-};
-
 export const DEFAULT_FEATURE_CREDIT_COSTS: Record<string, number> = {
   'ai-tutor': 2,
   'doubt-solver': 2,
   'homework-helper': 2,
-  'voice-tutor': 3,
-  'notes-generator': 3,
-  'smart-summarizer': 3,
-  'mind-map': 4,
-  'notes-to-quiz': 4,
-  'mock-exams': 6,
-  'answer-checker': 3,
-  'pdf-upload': 5,
-  'ocr-extract': 3,
-  handwriting: 3,
+  'voice-tutor': 2,
+  'notes-generator': 2,
+  'smart-summarizer': 2,
+  'mind-map': 2,
+  'notes-to-quiz': 2,
+  'mock-exams': 2,
+  'answer-checker': 2,
+  'pdf-upload': 2,
+  'ocr-extract': 2,
+  handwriting: 2,
   multilingual: 2,
   'english-speaking': 2,
   'coding-practice': 2,
-  'notebook-source': 4,
-  'notebook-discover': 3,
+  'notebook-source': 2,
+  'notebook-discover': 2,
   'notebook-guide': 2,
   'notebook-chat': 2,
-  'notebook-studio': 4,
-  'audio-overview': 8,
-  'audio-qa': 3,
-  'photo-studio': 10,
-  'video-studio': 25,
+  'notebook-studio': 2,
+  'audio-overview': 2,
+  'audio-qa': 2,
+  'ai-chatbot': 2,
 };
+
+export const DEFAULT_GUEST_ALLOWED_FEATURES: string[] = Object.keys(DEFAULT_FEATURE_CREDIT_COSTS);
+
+export const DEFAULT_GUEST_FEATURE_LIMITS: Record<string, number> = {};
 
 export const FEATURE_LABELS: Record<string, string> = {
   'ai-tutor': 'AI Tutor',
@@ -181,8 +166,7 @@ export const FEATURE_LABELS: Record<string, string> = {
   'notebook-studio': 'Notebook Studio Output',
   'audio-overview': 'Audio Overview Podcast',
   'audio-qa': 'Audio Overview Q&A',
-  'photo-studio': 'AI Photo Generator',
-  'video-studio': 'AI Video Generator',
+  'ai-chatbot': 'AI Chatbot',
 };
 
 export const GUEST_ACCOUNT_UID = 'guest_singleton';
@@ -228,7 +212,7 @@ function makeId(prefix: string): string {
 function createInitialDb(nowMs = Date.now()): CreditDatabase {
   const intervalMs = 12 * 3600_000;
   return {
-    version: 1,
+    version: 2,
     users: {},
     user_credits: {},
     credit_transactions: [],
@@ -262,35 +246,56 @@ function createInitialDb(nowMs = Date.now()): CreditDatabase {
   };
 }
 
-function normalizeDb(raw: Partial<CreditDatabase>, nowMs: number): CreditDatabase {
+function normalizeDb(raw: Partial<CreditDatabase>, nowMs: number): { db: CreditDatabase; migrated: boolean } {
   const base = createInitialDb(nowMs);
+  const rawVersion = Number(raw.version || 1);
+  const needsV2Migration = rawVersion < 2;
+
+  const allowedSet = new Set(Object.keys(DEFAULT_FEATURE_CREDIT_COSTS));
+  const rawAllowed = Array.isArray(raw.admin_settings?.guestAllowedFeatures)
+    ? raw.admin_settings.guestAllowedFeatures.filter((k) => typeof k === 'string' && allowedSet.has(k))
+    : base.admin_settings.guestAllowedFeatures;
+
+  const cleanedLimits: Record<string, number> = {};
+  if (!needsV2Migration && raw.admin_settings?.guestFeatureLimits && typeof raw.admin_settings.guestFeatureLimits === 'object') {
+    for (const [k, v] of Object.entries(raw.admin_settings.guestFeatureLimits)) {
+      if (allowedSet.has(k) && typeof v === 'number') {
+        cleanedLimits[k] = v;
+      }
+    }
+  }
+
+  const cleanedCosts: Record<string, number> = { ...DEFAULT_FEATURE_CREDIT_COSTS };
+  if (!needsV2Migration && raw.feature_credit_costs && typeof raw.feature_credit_costs === 'object') {
+    for (const [k, v] of Object.entries(raw.feature_credit_costs)) {
+      if (allowedSet.has(k) && typeof v === 'number') {
+        cleanedCosts[k] = v;
+      }
+    }
+  }
+
   return {
-    version: 1,
-    users: raw.users && typeof raw.users === 'object' ? raw.users : {},
-    user_credits: raw.user_credits && typeof raw.user_credits === 'object' ? raw.user_credits : {},
-    credit_transactions: Array.isArray(raw.credit_transactions) ? raw.credit_transactions : [],
-    guest_account: {
-      ...base.guest_account,
-      ...(raw.guest_account && typeof raw.guest_account === 'object' ? raw.guest_account : {}),
-      guestId: GUEST_ACCOUNT_UID,
-    },
-    guest_usage: Array.isArray(raw.guest_usage) ? raw.guest_usage : [],
-    admin_settings: {
-      ...base.admin_settings,
-      ...(raw.admin_settings && typeof raw.admin_settings === 'object' ? raw.admin_settings : {}),
-      guestAllowedFeatures: Array.isArray(raw.admin_settings?.guestAllowedFeatures)
-        ? raw.admin_settings.guestAllowedFeatures.filter((k) => typeof k === 'string')
-        : base.admin_settings.guestAllowedFeatures,
-      guestFeatureLimits:
-        raw.admin_settings?.guestFeatureLimits && typeof raw.admin_settings.guestFeatureLimits === 'object'
-          ? { ...base.admin_settings.guestFeatureLimits, ...raw.admin_settings.guestFeatureLimits }
-          : base.admin_settings.guestFeatureLimits,
-    },
-    feature_credit_costs: {
-      ...DEFAULT_FEATURE_CREDIT_COSTS,
-      ...(raw.feature_credit_costs && typeof raw.feature_credit_costs === 'object'
-        ? raw.feature_credit_costs
-        : {}),
+    migrated: needsV2Migration,
+    db: {
+      version: 2,
+      users: raw.users && typeof raw.users === 'object' ? raw.users : {},
+      user_credits: raw.user_credits && typeof raw.user_credits === 'object' ? raw.user_credits : {},
+      credit_transactions: Array.isArray(raw.credit_transactions) ? raw.credit_transactions : [],
+      guest_account: {
+        ...base.guest_account,
+        ...(raw.guest_account && typeof raw.guest_account === 'object' ? raw.guest_account : {}),
+        guestId: GUEST_ACCOUNT_UID,
+      },
+      guest_usage: Array.isArray(raw.guest_usage) ? raw.guest_usage : [],
+      admin_settings: {
+        ...base.admin_settings,
+        ...(raw.admin_settings && typeof raw.admin_settings === 'object' ? raw.admin_settings : {}),
+        defaultRegisteredCredits: needsV2Migration ? 500 : clampNonNegativeInt(raw.admin_settings?.defaultRegisteredCredits, 500, 100_000),
+        guestStartingCredits: needsV2Migration ? 50 : clampNonNegativeInt(raw.admin_settings?.guestStartingCredits, 50, 100_000),
+        guestAllowedFeatures: needsV2Migration ? [...DEFAULT_GUEST_ALLOWED_FEATURES] : rawAllowed,
+        guestFeatureLimits: cleanedLimits,
+      },
+      feature_credit_costs: cleanedCosts,
     },
   };
 }
@@ -302,7 +307,11 @@ function loadDbSync(nowMs = Date.now()): CreditDatabase {
     if (fs.existsSync(dbPath)) {
       const content = fs.readFileSync(dbPath, 'utf-8');
       const parsed = JSON.parse(content) as Partial<CreditDatabase>;
-      cachedDb = normalizeDb(parsed, nowMs);
+      const { db, migrated } = normalizeDb(parsed, nowMs);
+      cachedDb = db;
+      if (migrated) {
+        persistDbSync(cachedDb);
+      }
       return cachedDb;
     }
   } catch (err) {

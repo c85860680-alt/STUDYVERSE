@@ -1,18 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Award,
   BookmarkPlus,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Home,
   Languages,
-  LayoutDashboard,
   LogOut,
   Menu,
   NotebookPen,
   Moon,
   PanelRightClose,
   PanelRightOpen,
+  Settings,
   ShieldCheck,
   Sun,
   UserCheck,
@@ -20,15 +22,15 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useNotebookBridge } from '../context/NotebookBridgeContext';
-import { EXTRA_TOOL_IDS, FEATURES, SIDEBAR_STUDY_FEATURES } from '../data/catalog';
+import { EXTRA_TOOL_IDS, FEATURES, NAV_SECTIONS } from '../data/catalog';
 import { LANGUAGE_OPTIONS } from '../lib/multilingual';
 import { StudyverseLogo } from './Brand';
 import { FeatureIcon } from './FeatureIcon';
 import { FEATURE_SQUIRCLE_GRADIENTS } from './FeatureSquircleDock';
 import { PWAInstallButton } from './PWAControls';
-import { BesideNotebookPanel, SaveToNotebookButton } from './notebook/SaveToNotebookUI';
-import { StudyFileUploadButton, type ExtractedStudyFile } from './FileUploadButton';
+import { BesideNotebookPanel } from './notebook/SaveToNotebookUI';
 import { CreditHeaderBadge } from './CreditWidget';
+import { GlobalTextQAButton } from './GlobalTextQAOption';
 import type { AppRoute, LanguageCode } from '../types/studyverse';
 
 const COLLAPSE_KEY = 'sv_sidebar_collapsed';
@@ -60,8 +62,6 @@ export const AppShell: React.FC<{ children: React.ReactNode; fullHeight?: boolea
   } = useNotebookBridge();
 
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [globalUpload, setGlobalUpload] = useState<ExtractedStudyFile | null>(null);
-  const [uploadErr, setUploadErr] = useState('');
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem(COLLAPSE_KEY) === '1';
@@ -88,14 +88,17 @@ export const AppShell: React.FC<{ children: React.ReactNode; fullHeight?: boolea
     registerLatestDraft(null);
   }, [route, registerLatestDraft]);
 
-  const currentSidebarLabel = SIDEBAR_STUDY_FEATURES.find((f) => f.id === route)?.label;
   const currentFeature = FEATURES.find((f) => f.id === route);
   const pageTitle =
-    route === 'dashboard'
-      ? 'STUDYVERSE Notebook'
+    route === 'home'
+      ? 'STUDYVERSE Home'
+      : route === 'dashboard'
+      ? 'Notebook Workspace'
+      : route === 'settings'
+      ? 'Settings & Profile'
       : route === 'admin'
       ? t('adminPanel')
-      : currentSidebarLabel || currentFeature?.title || 'STUDYVERSE';
+      : currentFeature?.title || 'STUDYVERSE';
 
   const navigate = (target: AppRoute) => {
     setRoute(target);
@@ -113,9 +116,9 @@ export const AppShell: React.FC<{ children: React.ReactNode; fullHeight?: boolea
         <div className={`flex items-center ${isCollapsed ? 'justify-center px-2' : 'justify-between px-4'} py-3.5 border-b border-[#E4E7F5] dark:border-[#222B52] shrink-0`}>
           <button
             type="button"
-            onClick={() => navigate('dashboard')}
+            onClick={() => navigate('home')}
             className="cursor-pointer focus-visible:outline-none min-w-0"
-            title="STUDYVERSE Notebooks"
+            title="STUDYVERSE Home"
           >
             <StudyverseLogo iconSize={28} showWordmark={!isCollapsed} />
           </button>
@@ -161,12 +164,26 @@ export const AppShell: React.FC<{ children: React.ReactNode; fullHeight?: boolea
 
         {/* Navigation List */}
         <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-3">
-          {/* Quick Top Links: Notebooks & Admin */}
+          {/* Primary Top Links: Home, Notebook, Achievements, Settings, Admin */}
           <div className="space-y-1">
             <button
               type="button"
+              onClick={() => navigate('home')}
+              title="Home — All Features Gallery"
+              className={`w-full flex items-center ${isCollapsed ? 'justify-center px-2' : 'gap-2.5 px-2.5'} py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                route === 'home'
+                  ? 'bg-gradient-to-r from-[#7047EB] via-[#E83E8C] to-[#FF914D] text-white shadow-sm'
+                  : 'text-slate-700 dark:text-slate-200 hover:bg-[#7047EB]/8 dark:hover:bg-white/5'
+              }`}
+            >
+              <Home className="w-4 h-4 shrink-0" />
+              {!isCollapsed && <span className="truncate">Home · All Features</span>}
+            </button>
+
+            <button
+              type="button"
               onClick={() => navigate('dashboard')}
-              title="Gemini Notebooks Workspace"
+              title="Notebook Workspace (Sources, Chat, Studio)"
               className={`w-full flex items-center ${isCollapsed ? 'justify-center px-2' : 'gap-2.5 px-2.5'} py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
                 route === 'dashboard'
                   ? 'sv-gradient-bg text-white shadow-sm'
@@ -176,7 +193,7 @@ export const AppShell: React.FC<{ children: React.ReactNode; fullHeight?: boolea
               <NotebookPen className="w-4 h-4 shrink-0" />
               {!isCollapsed && (
                 <span className="flex-1 flex items-center justify-between gap-1 min-w-0">
-                  <span className="truncate">Gemini Notebooks</span>
+                  <span className="truncate">Notebook</span>
                   {notebooks.length > 0 && (
                     <span
                       className={`text-[10px] font-bold tabular-nums px-1.5 py-0.5 rounded-md ${
@@ -194,16 +211,30 @@ export const AppShell: React.FC<{ children: React.ReactNode; fullHeight?: boolea
 
             <button
               type="button"
-              onClick={() => navigate('progress-dashboard')}
-              title="Student Overview Dashboard"
+              onClick={() => navigate('gamification')}
+              title="Achievements & XP"
               className={`w-full flex items-center ${isCollapsed ? 'justify-center px-2' : 'gap-2.5 px-2.5'} py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-                route === 'progress-dashboard'
-                  ? 'bg-[#7047EB]/12 text-[#7047EB] dark:bg-[#7047EB]/25 dark:text-white'
+                route === 'gamification'
+                  ? 'bg-[#FF914D]/15 text-[#D96B27] dark:bg-[#FF914D]/25 dark:text-[#FDBA74]'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-[#F5F6FC] dark:hover:bg-white/5'
               }`}
             >
-              <LayoutDashboard className="w-4 h-4 shrink-0" />
-              {!isCollapsed && <span className="truncate">Overview Dashboard</span>}
+              <Award className="w-4 h-4 shrink-0" />
+              {!isCollapsed && <span className="truncate">Achievements</span>}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('settings')}
+              title="Settings & Profile"
+              className={`w-full flex items-center ${isCollapsed ? 'justify-center px-2' : 'gap-2.5 px-2.5'} py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                route === 'settings'
+                  ? 'bg-[#19B8A6]/15 text-[#0F9486] dark:bg-[#19B8A6]/25 dark:text-[#5EEAD4]'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-[#F5F6FC] dark:hover:bg-white/5'
+              }`}
+            >
+              <Settings className="w-4 h-4 shrink-0" />
+              {!isCollapsed && <span className="truncate">Settings</span>}
             </button>
 
             {isServerAdmin && (
@@ -223,55 +254,60 @@ export const AppShell: React.FC<{ children: React.ReactNode; fullHeight?: boolea
             )}
           </div>
 
-          {/* Primary Permanent Sidebar Section: FEATURES TO STUDY */}
-          <div className="pt-2 border-t border-[#E4E7F5] dark:border-[#222B52]">
-            {!isCollapsed && (
-              <div className="px-2.5 mb-2 flex items-center justify-between">
-                <span className="text-[11px] font-extrabold tracking-wider uppercase text-[#7047EB] dark:text-[#C4B5FD]">
-                  FEATURES TO STUDY
-                </span>
-                <span className="text-[10px] font-bold text-slate-400 tabular-nums">
-                  {SIDEBAR_STUDY_FEATURES.length}
-                </span>
-              </div>
-            )}
+          {/* Categorized Navigation Hierarchy (All 24 Features) */}
+          {NAV_SECTIONS.map((section) => (
+            <div key={section.id} className="pt-2 border-t border-[#E4E7F5] dark:border-[#222B52]">
+              {!isCollapsed && (
+                <div className="px-2.5 mb-1.5 flex items-center justify-between">
+                  <span className="text-[10.5px] font-extrabold tracking-wider uppercase text-[#7047EB] dark:text-[#C4B5FD]">
+                    {section.label}
+                  </span>
+                  <span className="text-[10px] font-bold text-slate-400 tabular-nums">
+                    {section.items.length}
+                  </span>
+                </div>
+              )}
 
-            <div className="space-y-0.5">
-              {SIDEBAR_STUDY_FEATURES.map((entry, idx) => {
-                const meta = FEATURES.find((f) => f.id === entry.id);
-                if (!meta) return null;
-                const active = route === entry.id;
-                const grad = FEATURE_SQUIRCLE_GRADIENTS[entry.id];
-                return (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    onClick={() => navigate(entry.id)}
-                    title={`${idx + 1}. ${entry.label} — ${meta.description}`}
-                    className={`w-full flex items-center ${isCollapsed ? 'justify-center px-1.5 py-1.5' : 'gap-2.5 px-2 py-1.5'} rounded-xl text-[12.5px] transition cursor-pointer ${
-                      active
-                        ? 'bg-[#7047EB]/12 dark:bg-[#7047EB]/28 text-[#7047EB] dark:text-white font-bold ring-1 ring-[#7047EB]/30'
-                        : 'text-slate-700 dark:text-slate-300 font-medium hover:bg-[#F5F6FC] dark:hover:bg-white/6'
-                    }`}
-                  >
-                    <span
-                      className={`sv-squircle-icon w-6 h-6 bg-gradient-to-br ${grad} text-white flex items-center justify-center shrink-0 shadow-xs`}
+              <div className="space-y-0.5">
+                {section.items.map((entry) => {
+                  const meta = FEATURES.find((f) => f.id === entry.id);
+                  if (!meta) return null;
+                  const active = route === entry.id;
+                  const grad = FEATURE_SQUIRCLE_GRADIENTS[entry.id];
+                  const isNew = ['group-chat', 'ai-chatbot'].includes(entry.id);
+                  return (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      onClick={() => navigate(entry.id)}
+                      title={`${entry.label} — ${meta.description}`}
+                      className={`w-full flex items-center ${isCollapsed ? 'justify-center px-1.5 py-1.5' : 'gap-2.5 px-2 py-1.5'} rounded-xl text-[12.5px] transition cursor-pointer ${
+                        active
+                          ? 'bg-[#7047EB]/12 dark:bg-[#7047EB]/28 text-[#7047EB] dark:text-white font-bold ring-1 ring-[#7047EB]/30'
+                          : 'text-slate-700 dark:text-slate-300 font-medium hover:bg-[#F5F6FC] dark:hover:bg-white/6'
+                      }`}
                     >
-                      <FeatureIcon name={meta.iconName} className="w-3.5 h-3.5" />
-                    </span>
-                    {!isCollapsed && (
-                      <span className="truncate text-left flex-1">
-                        <span className="text-[10px] text-slate-400 font-semibold tabular-nums mr-1.5">
-                          {idx + 1}.
-                        </span>
-                        {entry.label}
+                      <span
+                        className={`sv-squircle-icon w-6 h-6 bg-gradient-to-br ${grad} text-white flex items-center justify-center shrink-0 shadow-xs`}
+                      >
+                        <FeatureIcon name={meta.iconName} className="w-3.5 h-3.5" />
                       </span>
-                    )}
-                  </button>
-                );
-              })}
+                      {!isCollapsed && (
+                        <span className="truncate text-left flex-1 flex items-center justify-between gap-1.5">
+                          <span className="truncate">{entry.label}</span>
+                          {isNew && (
+                            <span className="text-[9px] font-extrabold uppercase tracking-wider text-[#E83E8C] dark:text-[#F472B6] shrink-0">
+                              New
+                            </span>
+                          )}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          ))}
 
           {/* Preserved Additional Tools (zero features deleted) */}
           {!isCollapsed && (
@@ -400,27 +436,9 @@ export const AppShell: React.FC<{ children: React.ReactNode; fullHeight?: boolea
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <GlobalTextQAButton compact label="Text" />
             {route !== 'dashboard' && (
               <>
-                <StudyFileUploadButton
-                  compact
-                  language={language}
-                  label="Upload"
-                  onExtracted={(res) => {
-                    setUploadErr('');
-                    setGlobalUpload(res);
-                    registerLatestDraft({
-                      title: res.title,
-                      content: res.content,
-                      saveAs: 'both',
-                      sourceType: res.sourceType,
-                      artifactKind: 'note',
-                      featureLabel: pageTitle,
-                    });
-                  }}
-                  onError={(msg) => setUploadErr(msg)}
-                />
-
                 <button
                   type="button"
                   onClick={() =>
@@ -516,59 +534,6 @@ export const AppShell: React.FC<{ children: React.ReactNode; fullHeight?: boolea
         ) : (
           <div className="flex-1 flex flex-col xl:flex-row min-w-0">
             <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-4">
-              {uploadErr && (
-                <div className="rounded-xl bg-rose-50 dark:bg-rose-900/25 border border-rose-200 dark:border-rose-800 px-4 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-200 flex items-center justify-between gap-2">
-                  <span>{uploadErr}</span>
-                  <button type="button" onClick={() => setUploadErr('')} className="cursor-pointer">
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
-              {globalUpload && (
-                <div className="rounded-2xl bg-white dark:bg-[#131936] border border-[#7047EB]/35 p-4 space-y-2.5 shadow-sm">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-xs font-extrabold text-[#7047EB] dark:text-[#C4B5FD]">
-                        Uploaded File Ready · {globalUpload.sourceType.toUpperCase()}
-                      </div>
-                      <div className="text-sm font-bold text-[#10152B] dark:text-white truncate">
-                        {globalUpload.title}
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => void navigator.clipboard?.writeText(globalUpload.content)}
-                        className="rounded-xl border border-[#E4E7F5] dark:border-[#222B52] px-3 py-1.5 text-xs font-bold text-slate-600 dark:text-slate-300 cursor-pointer"
-                      >
-                        Copy Text
-                      </button>
-                      <SaveToNotebookButton
-                        compact
-                        draft={{
-                          title: globalUpload.title,
-                          content: globalUpload.content,
-                          saveAs: 'both',
-                          sourceType: globalUpload.sourceType,
-                          artifactKind: 'note',
-                          featureLabel: pageTitle,
-                        }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setGlobalUpload(null)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 cursor-pointer"
-                        aria-label="Dismiss uploaded file"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 whitespace-pre-wrap max-h-28 overflow-y-auto bg-[#F5F6FC] dark:bg-[#0B0F21] rounded-xl p-3">
-                    {globalUpload.content}
-                  </p>
-                </div>
-              )}
               {children}
             </main>
             {besideOpen && <BesideNotebookPanel />}

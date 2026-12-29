@@ -17,7 +17,6 @@ import {
   Sparkles,
   Sun,
   Table2,
-  Upload,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { StudyverseLogo } from '../components/Brand';
@@ -25,10 +24,10 @@ import { StudyverseLogo } from '../components/Brand';
 const HERO_IMG = '/src/assets/images/hero_studyverse_preview_1798267280303.jpg';
 
 const NOTEBOOK_FEATURES = [
-  { label: 'PDF, Text & Docs', desc: 'Upload PDFs, TXT, MD & CSV', icon: Upload, grad: 'from-[#3978F6] to-[#19B8A6]' },
+  { label: 'Text & Notes', desc: 'Paste notes, chapters & Q&A', icon: FileText, grad: 'from-[#3978F6] to-[#19B8A6]' },
   { label: 'Website URLs', desc: 'Import live webpages', icon: Link2, grad: 'from-[#7047EB] to-[#3978F6]' },
   { label: 'Discover Web', desc: 'Search & import sources', icon: Globe, grad: 'from-[#19B8A6] to-[#10B981]' },
-  { label: 'Audio Transcribe', desc: 'Turn recordings into text', icon: Headphones, grad: 'from-[#E83E8C] to-[#7047EB]' },
+  { label: 'Voice Practice', desc: 'Read notes aloud & listen', icon: Headphones, grad: 'from-[#E83E8C] to-[#7047EB]' },
   { label: 'Grounded Chat', desc: 'Inline [1] [2] citations', icon: Sparkles, grad: 'from-[#7047EB] to-[#E83E8C]' },
   { label: 'Audio Overview', desc: '2-host Deep Dive podcast', icon: Headphones, grad: 'from-[#E83E8C] to-[#FF914D]' },
   { label: 'Study Guide', desc: 'Glossary, quiz & prompts', icon: BookOpen, grad: 'from-[#3978F6] to-[#7047EB]' },
@@ -49,7 +48,7 @@ export const LandingPage: React.FC = () => {
 
   const handleGuestStart = () => {
     setGuestError('');
-    void continueAsGuest('Guest Learner', 10, 'student', 'dashboard').catch((err) => {
+    void continueAsGuest('Guest Learner', 10, 'student', 'home').catch((err) => {
       setGuestError(err instanceof Error ? err.message : 'Guest account slot is unavailable right now.');
     });
   };
@@ -103,7 +102,7 @@ export const LandingPage: React.FC = () => {
               Continue as Guest
             </button>
             <button
-              onClick={() => setRoute(profile ? 'dashboard' : 'auth')}
+              onClick={() => setRoute(profile ? 'home' : 'auth')}
               className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-bold text-white sv-gradient-bg hover:opacity-95 transition cursor-pointer shadow-sm whitespace-nowrap"
             >
               {profile ? 'Open Notebooks' : 'Sign In'}
@@ -124,11 +123,11 @@ export const LandingPage: React.FC = () => {
               Understand anything with <span className="sv-gradient-text">your own sources.</span>
             </h1>
             <p className="text-base sm:text-lg text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
-              Upload PDFs, websites, audio recordings, images, or notes — chat strictly grounded in your material with clickable citations, listen to a 2-host Audio Overview podcast, explore Mind Maps, and generate Study Guides, Flashcards, and Quizzes instantly.
+              Paste study notes, websites, or separate Question &amp; Answer pairs — chat strictly grounded in your material with clickable citations, listen to a 2-host Audio Overview podcast, explore Mind Maps, and generate Study Guides, Flashcards, and Quizzes instantly.
             </p>
             <div className="pt-2 flex flex-wrap items-center gap-3">
               <button
-                onClick={() => setRoute(profile ? 'dashboard' : 'auth')}
+                onClick={() => setRoute(profile ? 'home' : 'auth')}
                 className="inline-flex items-center gap-2 rounded-xl px-6 py-3 text-sm font-bold text-white sv-gradient-bg hover:opacity-95 shadow-md cursor-pointer"
               >
                 Open STUDYVERSE Notebook
@@ -171,7 +170,7 @@ export const LandingPage: React.FC = () => {
       <section id="workflow" className="max-w-7xl mx-auto px-4 sm:px-6 py-16">
         <div className="grid md:grid-cols-3 gap-6">
           {[
-            { num: '01', title: 'Add Your Sources', desc: 'Upload PDFs, images, audio clips, paste notes, import URLs, or discover web links via Google Search.', color: 'text-[#7047EB]' },
+            { num: '01', title: 'Add Your Sources', desc: 'Paste study notes, separate Q&A text, import website URLs, or discover web links via Google Search.', color: 'text-[#7047EB]' },
             { num: '02', title: 'Ask Grounded Questions', desc: 'Chat strictly against your checked sources with clickable [1], [2] inline quotes and save insights straight to notes.', color: 'text-[#E83E8C]' },
             { num: '03', title: 'Generate Studio Outputs', desc: 'Create a 2-host Audio Overview podcast, interactive Mind Map, Study Guide, Briefing Doc, FAQ, Timeline, Data Table, Flashcards, or Quiz.', color: 'text-[#19B8A6]' },
           ].map((step) => (

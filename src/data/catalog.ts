@@ -21,8 +21,8 @@ export const FEATURES: FeatureMeta[] = [
   },
   {
     id: 'pdf-upload',
-    title: 'PDF Upload',
-    description: 'Upload textbooks or chapter PDFs to extract key ideas, summaries, and Q&A.',
+    title: 'Text Analyzer',
+    description: 'Paste textbook chapters or long notes to extract key ideas, summaries, and Q&A.',
     category: 'AI Tools',
     color: '#3978F6',
     accentBg: 'bg-[#3978F6]/10 text-[#3978F6] dark:bg-[#3978F6]/20 dark:text-[#60A5FA]',
@@ -111,8 +111,8 @@ export const FEATURES: FeatureMeta[] = [
   },
   {
     id: 'handwriting',
-    title: 'Handwriting Recognition',
-    description: 'Upload photos of handwritten notes for OCR text extraction and quiz creation.',
+    title: 'Text Cleanup & Q&A',
+    description: 'Paste rough or copied notes to clean, organize, and turn into quiz questions.',
     category: 'AI Tools',
     color: '#E83E8C',
     accentBg: 'bg-[#E83E8C]/10 text-[#E83E8C] dark:bg-[#E83E8C]/20 dark:text-[#F472B6]',
@@ -202,7 +202,7 @@ export const FEATURES: FeatureMeta[] = [
   {
     id: 'smart-summarizer',
     title: 'Smart Summarizer',
-    description: 'Condense PDFs, articles, photos, or chapters into clear multilingual summaries.',
+    description: 'Condense pasted articles, notes, or chapters into clear multilingual summaries.',
     category: 'AI Tools',
     color: '#7047EB',
     accentBg: 'bg-[#7047EB]/10 text-[#7047EB] dark:bg-[#7047EB]/20 dark:text-[#A78BFA]',
@@ -211,7 +211,7 @@ export const FEATURES: FeatureMeta[] = [
   {
     id: 'mind-map',
     title: 'Mind Map Generator',
-    description: 'Build interactive visual concept trees from any uploaded file, note, or topic.',
+    description: 'Build interactive visual concept trees from pasted notes, Q&A, or any topic.',
     category: 'AI Tools',
     color: '#19B8A6',
     accentBg: 'bg-[#19B8A6]/12 text-[#0F9486] dark:bg-[#19B8A6]/20 dark:text-[#5EEAD4]',
@@ -238,7 +238,7 @@ export const FEATURES: FeatureMeta[] = [
   {
     id: 'text-to-speech',
     title: 'Text-to-Speech',
-    description: 'Listen to notes, PDFs, or AI explanations aloud across supported languages.',
+    description: 'Listen to pasted notes or AI explanations aloud across supported languages.',
     category: 'AI Tools',
     color: '#FF914D',
     accentBg: 'bg-[#FF914D]/12 text-[#D96B27] dark:bg-[#FF914D]/20 dark:text-[#FDBA74]',
@@ -247,7 +247,7 @@ export const FEATURES: FeatureMeta[] = [
   {
     id: 'notes-generator',
     title: 'AI Notes Generator',
-    description: 'Turn chapters or uploaded files into crisp short notes, definitions, and cheat sheets.',
+    description: 'Turn pasted chapters or study text into crisp short notes, definitions, and cheat sheets.',
     category: 'AI Tools',
     color: '#19B8A6',
     accentBg: 'bg-[#19B8A6]/12 text-[#0F9486] dark:bg-[#19B8A6]/20 dark:text-[#5EEAD4]',
@@ -263,63 +263,148 @@ export const FEATURES: FeatureMeta[] = [
     iconName: 'Trophy',
   },
   {
-    id: 'photo-studio',
-    title: 'AI Photo Generator',
-    description: 'Generate true 2D illustrations and 3D renders up to 4K with reference photos, edits, and downloads.',
-    category: 'AI Tools',
-    color: '#E83E8C',
-    accentBg: 'bg-[#E83E8C]/12 text-[#C2186B] dark:bg-[#E83E8C]/20 dark:text-[#F9A8D4]',
-    iconName: 'Image',
+    id: 'group-chat',
+    title: 'Group Chat',
+    description: 'Search users by username, create groups (2–12 members), DM privately, and chat in real time.',
+    category: 'Collaboration',
+    color: '#19B8A6',
+    accentBg: 'bg-[#19B8A6]/12 text-[#0F9486] dark:bg-[#19B8A6]/20 dark:text-[#5EEAD4]',
+    iconName: 'MessagesSquare',
   },
   {
-    id: 'video-studio',
-    title: 'AI Video Generator',
-    description: 'Create true 2D and 3D animated videos from prompts or images with multi-scene continuation up to 4K.',
+    id: 'ai-chatbot',
+    title: 'AI Chatbot',
+    description: 'Standalone multi-mode AI assistant with history, voice input, and Hindi/Kannada/Hinglish support.',
     category: 'AI Tools',
-    color: '#3978F6',
-    accentBg: 'bg-[#3978F6]/12 text-[#1D4ED8] dark:bg-[#3978F6]/20 dark:text-[#93C5FD]',
-    iconName: 'Clapperboard',
+    color: '#7047EB',
+    accentBg: 'bg-[#7047EB]/12 text-[#7047EB] dark:bg-[#7047EB]/20 dark:text-[#C4B5FD]',
+    iconName: 'Bot',
   },
 ];
 
-/** Exact 22 items displayed in the permanent FEATURES TO STUDY left sidebar */
-export const SIDEBAR_STUDY_FEATURES: { id: FeatureMeta['id']; label: string }[] = [
-  { id: 'ai-tutor', label: 'AI Tutor' },
-  { id: 'notes-to-quiz', label: 'Notes to Quiz' },
-  { id: 'pdf-upload', label: 'PDF Upload' },
-  { id: 'flashcards', label: 'Flashcards' },
-  { id: 'mock-exams', label: 'Mock Exams' },
-  { id: 'progress-dashboard', label: 'Progress Dashboard' },
-  { id: 'voice-tutor', label: 'Voice Tutor' },
-  { id: 'study-planner', label: 'Study Planner' },
-  { id: 'offline-mode', label: 'Offline Mode' },
-  { id: 'multilingual', label: 'Multilingual Support' },
-  { id: 'answer-checker', label: 'AI Answer Checker' },
-  { id: 'group-study', label: 'Group Study' },
-  { id: 'smart-summarizer', label: 'Smart Summarizer' },
-  { id: 'mind-map', label: 'Mind Map Generator' },
-  { id: 'doubt-solver', label: 'AI Doubt Solver' },
-  { id: 'homework-helper', label: 'Homework Helper' },
-  { id: 'text-to-speech', label: 'Text-to-Speech' },
-  { id: 'notes-generator', label: 'AI Notes Generator' },
-  { id: 'gamification', label: 'Gamification' },
-  { id: 'accuracy-check', label: 'Accuracy Checker' },
-  { id: 'study-streak', label: 'Study Streak' },
-  { id: 'answer-timer', label: 'Timed Answer System' },
-];
-
-/** Additional preserved existing features shown in a collapsible section so nothing is removed */
-export const EXTRA_TOOL_IDS: FeatureMeta['id'][] = [
-  'photo-studio',
-  'video-studio',
+/** The 26 headline STUDYVERSE features displayed in the redesigned Home gallery */
+export const CORE_26_FEATURE_IDS: FeatureMeta['id'][] = [
+  // Original 22 study features
+  'ai-tutor',
+  'notes-to-quiz',
+  'pdf-upload',
+  'flashcards',
+  'mock-exams',
+  'progress-dashboard',
+  'voice-tutor',
+  'study-planner',
+  'offline-mode',
+  'multilingual',
+  'answer-checker',
+  'group-study',
   'handwriting',
-  'formula-sheets',
-  'coding-practice',
-  'english-speaking',
-  'revision-reminders',
   'teacher-dashboard',
   'parent-reports',
+  'coding-practice',
+  'english-speaking',
+  'formula-sheets',
+  'revision-reminders',
+  'accuracy-check',
+  'study-streak',
+  'answer-timer',
+  // Mind Maps, Collaboration & AI Assistant features
+  'mind-map',
+  'group-chat',
+  'ai-chatbot',
 ];
+
+export interface NavSectionDef {
+  id: string;
+  label: string;
+  items: { id: FeatureMeta['id']; label: string }[];
+}
+
+/** Organized navigation hierarchy matching STUDYVERSE Part 4 specification */
+export const NAV_SECTIONS: NavSectionDef[] = [
+  {
+    id: 'learning',
+    label: 'LEARNING',
+    items: [
+      { id: 'ai-tutor', label: 'AI Tutor' },
+      { id: 'notes-to-quiz', label: 'Notes to Quiz' },
+      { id: 'pdf-upload', label: 'Text Analyzer' },
+      { id: 'flashcards', label: 'Flashcards' },
+      { id: 'mind-map', label: 'Mind Maps' },
+      { id: 'mock-exams', label: 'Mock Exams' },
+      { id: 'voice-tutor', label: 'Voice Tutor' },
+    ],
+  },
+  {
+    id: 'productivity',
+    label: 'PRODUCTIVITY',
+    items: [
+      { id: 'study-planner', label: 'Study Planner' },
+      { id: 'offline-mode', label: 'Offline Mode' },
+      { id: 'multilingual', label: 'Multilingual Support' },
+      { id: 'revision-reminders', label: 'Revision Reminders' },
+      { id: 'formula-sheets', label: 'Formula Sheets' },
+    ],
+  },
+  {
+    id: 'academic',
+    label: 'ACADEMIC',
+    items: [
+      { id: 'answer-checker', label: 'AI Answer Checker' },
+      { id: 'accuracy-check', label: 'Accuracy Check' },
+      { id: 'handwriting', label: 'Text Cleanup & Q&A' },
+      { id: 'teacher-dashboard', label: 'Teacher Dashboard' },
+      { id: 'parent-reports', label: 'Parent Reports' },
+      { id: 'answer-timer', label: 'Answer Timer' },
+    ],
+  },
+  {
+    id: 'development',
+    label: 'DEVELOPMENT',
+    items: [
+      { id: 'coding-practice', label: 'Coding Practice' },
+      { id: 'english-speaking', label: 'English Speaking Practice' },
+    ],
+  },
+  {
+    id: 'tracking',
+    label: 'TRACKING',
+    items: [
+      { id: 'progress-dashboard', label: 'Progress Dashboard' },
+      { id: 'study-streak', label: 'Study Streak' },
+    ],
+  },
+  {
+    id: 'collaboration',
+    label: 'COLLABORATION',
+    items: [
+      { id: 'group-study', label: 'Group Study' },
+      { id: 'group-chat', label: 'Group Chat' },
+    ],
+  },
+  {
+    id: 'ai-assistance',
+    label: 'AI ASSISTANCE',
+    items: [
+      { id: 'ai-chatbot', label: 'AI Chatbot' },
+    ],
+  },
+];
+
+/** Preserved extra study tools so nothing previously built is ever removed */
+export const EXTRA_TOOL_IDS: FeatureMeta['id'][] = [
+  'smart-summarizer',
+  'doubt-solver',
+  'homework-helper',
+  'text-to-speech',
+  'notes-generator',
+  'gamification',
+];
+
+/** Kept for backward compatibility where referenced */
+export const SIDEBAR_STUDY_FEATURES: { id: FeatureMeta['id']; label: string }[] = CORE_26_FEATURE_IDS.map((id) => {
+  const f = FEATURES.find((item) => item.id === id);
+  return { id, label: f?.title || id };
+});
 
 export const SUBJECTS = [
   'Mathematics',

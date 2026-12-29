@@ -519,7 +519,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           } catch {
             setIsServerAdmin(false);
           }
-          setRoute((prev) => (prev === 'auth' ? (prof.role === 'teacher' ? 'teacher-dashboard' : prof.role === 'parent' ? 'parent-reports' : 'dashboard') : prev));
+          setRoute((prev) => (prev === 'auth' ? (prof.role === 'teacher' ? 'teacher-dashboard' : prof.role === 'parent' ? 'parent-reports' : 'home') : prev));
         } catch (err) {
           console.error('Error hydrating profile:', err);
         }
@@ -613,7 +613,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const prof = await ensureProfileDocument(res.user, role, gradeLevel);
       setProfile(prof);
       await loadUserCollections(res.user.uid);
-      setRoute(prof.role === 'teacher' ? 'teacher-dashboard' : prof.role === 'parent' ? 'parent-reports' : 'dashboard');
+      setRoute(prof.role === 'teacher' ? 'teacher-dashboard' : prof.role === 'parent' ? 'parent-reports' : 'home');
     },
     [ensureProfileDocument, loadUserCollections]
   );
@@ -626,7 +626,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const prof = await ensureProfileDocument(res.user);
     setProfile(prof);
     await loadUserCollections(res.user.uid);
-    setRoute(prof.role === 'teacher' ? 'teacher-dashboard' : prof.role === 'parent' ? 'parent-reports' : 'dashboard');
+    setRoute(prof.role === 'teacher' ? 'teacher-dashboard' : prof.role === 'parent' ? 'parent-reports' : 'home');
   }, [ensureProfileDocument, loadUserCollections]);
 
   const registerWithEmail = useCallback(
@@ -641,7 +641,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const prof = await ensureProfileDocument(res.user, role, gradeLevel);
       setProfile(prof);
       await loadUserCollections(res.user.uid);
-      setRoute(role === 'teacher' ? 'teacher-dashboard' : role === 'parent' ? 'parent-reports' : 'dashboard');
+      setRoute(role === 'teacher' ? 'teacher-dashboard' : role === 'parent' ? 'parent-reports' : 'home');
     },
     [ensureProfileDocument, loadUserCollections]
   );
@@ -674,7 +674,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setProfile(guestProfile);
     setIsServerAdmin(false);
     await refreshCredits();
-    setRoute(initialRoute || (role === 'teacher' ? 'teacher-dashboard' : role === 'parent' ? 'parent-reports' : 'dashboard'));
+    setRoute(initialRoute || (role === 'teacher' ? 'teacher-dashboard' : role === 'parent' ? 'parent-reports' : 'home'));
   }, [refreshCredits]);
 
   const logout = useCallback(async () => {

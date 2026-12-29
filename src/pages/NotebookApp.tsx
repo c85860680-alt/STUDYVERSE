@@ -21,7 +21,6 @@ import {
   Mic,
   MicOff,
   NotebookPen,
-  Paperclip,
   Plus,
   Search,
   Send,
@@ -174,7 +173,7 @@ export const NotebookApp: React.FC = () => {
 
   // Modals / Popovers
   const [showAddSource, setShowAddSource] = useState(false);
-  const [addSourceTab, setAddSourceTab] = useState<'upload' | 'url' | 'text' | 'discover'>('upload');
+  const [addSourceTab, setAddSourceTab] = useState<'url' | 'text' | 'discover'>('text');
   const [viewingSource, setViewingSource] = useState<NotebookSource | null>(null);
   const [viewingCitation, setViewingCitation] = useState<ChatCitation | null>(null);
   const [viewingArtifact, setViewingArtifact] = useState<NotebookArtifact | null>(null);
@@ -599,7 +598,7 @@ export const NotebookApp: React.FC = () => {
                 Welcome to <span className="sv-gradient-text">STUDYVERSE Notebook</span>
               </h1>
               <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 max-w-xl">
-                Upload PDFs, websites, images, audio, or notes — get instant source-grounded chat with clickable citations, 2-host Audio Overviews, Mind Maps, Study Guides, Quizzes, and Flashcards.
+                Paste study notes, websites, or Q&amp;A text — get instant source-grounded chat with clickable citations, 2-host Audio Overviews, Mind Maps, Study Guides, Quizzes, and Flashcards.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -759,7 +758,7 @@ export const NotebookApp: React.FC = () => {
           <div className="p-3 grid grid-cols-2 gap-2 border-b border-[#E4E7F5] dark:border-[#222B52]">
             <button
               type="button"
-              onClick={() => { setAddSourceTab('upload'); setShowAddSource(true); }}
+              onClick={() => { setAddSourceTab('text'); setShowAddSource(true); }}
               className="inline-flex items-center justify-center gap-1.5 rounded-xl py-2 px-3 text-xs font-bold text-white sv-gradient-bg hover:opacity-95 cursor-pointer shadow-xs"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -796,7 +795,7 @@ export const NotebookApp: React.FC = () => {
                 </span>
                 <p className="text-xs font-bold text-[#10152B] dark:text-white">Saved sources will appear here</p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                  Add PDFs, websites, copied text, handwritten photos, or audio recordings.
+                  Paste study notes, Q&amp;A pairs, or import website URLs.
                 </p>
               </div>
             ) : (
@@ -933,15 +932,15 @@ export const NotebookApp: React.FC = () => {
                   Add a source to get started
                 </h3>
                 <p className="mt-2 text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-md">
-                  Upload PDFs, paste notes, add a website URL, transcribe audio, or discover web sources — then chat with inline citations, generate an Audio Overview podcast, or build a Mind Map!
+                  Paste study notes, add a website URL, or discover web sources — then chat with inline citations, generate an Audio Overview podcast, or build a Mind Map!
                 </p>
                 <button
                   type="button"
-                  onClick={() => { setAddSourceTab('upload'); setShowAddSource(true); }}
+                  onClick={() => { setAddSourceTab('text'); setShowAddSource(true); }}
                   className="mt-5 inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-white sv-gradient-bg hover:opacity-95 shadow-md cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
-                  Upload Your First Source
+                  Add Your First Text Source
                 </button>
               </div>
             ) : (
@@ -1098,12 +1097,12 @@ export const NotebookApp: React.FC = () => {
             <div className="flex items-center gap-1.5 sm:gap-2 rounded-2xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] px-2 sm:px-3 py-2 focus-within:ring-2 focus-within:ring-[#7047EB]">
               <button
                 type="button"
-                onClick={() => { setAddSourceTab('upload'); setShowAddSource(true); }}
+                onClick={() => { setAddSourceTab('text'); setShowAddSource(true); }}
                 className="w-8 h-8 rounded-xl text-[#7047EB] dark:text-[#C4B5FD] hover:bg-[#7047EB]/12 flex items-center justify-center shrink-0 cursor-pointer"
-                title="Upload PDF, image, audio, or text source"
-                aria-label="Upload source"
+                title="Add text or URL source"
+                aria-label="Add text or URL source"
               >
-                <Paperclip className="w-4 h-4" />
+                <Plus className="w-4 h-4" />
               </button>
               <button
                 type="button"
@@ -1127,7 +1126,7 @@ export const NotebookApp: React.FC = () => {
                     ? 'Listening...'
                     : selectedSources.length
                     ? 'Ask in English, Hinglish, Kannada, Hindi...'
-                    : 'Upload a source to start chatting...'
+                    : 'Add a text source to start chatting...'
                 }
                 className="flex-1 bg-transparent text-sm text-[#10152B] dark:text-white focus:outline-none min-w-0"
               />
@@ -1168,7 +1167,6 @@ export const NotebookApp: React.FC = () => {
               selectedSources={selectedSources}
               language={language}
               overview={activeNotebook.audioOverview}
-              onAddSource={handleAddSource}
               onRequestUpload={() => {
                 setAddSourceTab('text');
                 setShowAddSource(true);
@@ -1180,10 +1178,10 @@ export const NotebookApp: React.FC = () => {
               }}
             />
 
-            {/* 8 Studio Generators (click to use selected sources or upload new content) */}
+            {/* 8 Studio Generators (click to use selected sources or paste new text) */}
             <div>
               <div className="text-[11px] font-bold uppercase tracking-wide text-slate-400 mb-2 px-1">
-                Create Output · Upload or Sources
+                Create Output · Text or Sources
               </div>
               <div className="grid grid-cols-2 gap-2">
                 {STUDIO_TOOLS.map((tool) => {

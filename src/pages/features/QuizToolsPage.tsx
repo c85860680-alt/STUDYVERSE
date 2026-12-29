@@ -1,12 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Clock, Play, RotateCcw, XCircle } from 'lucide-react';
+import { CheckCircle2, Clock, Play, Plus, RotateCcw, Sparkles, SplitSquareVertical, Trash2, XCircle } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { SUBJECTS } from '../../data/catalog';
 import { apiPost } from '../../lib/api';
 import { StudyverseSpinner } from '../../components/Brand';
 import { SaveToNotebookButton } from '../../components/notebook/SaveToNotebookUI';
-import { StudyFileUploadButton } from '../../components/FileUploadButton';
-import { ImageToTextBar } from '../../components/ImageToTextBar';
 
 interface GeneratedQuestion {
   type?: 'mcq' | 'true_false' | 'short_answer';
@@ -16,6 +14,8 @@ interface GeneratedQuestion {
   explanation: string;
   topicTag?: string;
 }
+
+const COUNT_PRESETS = [1, 5, 10, 15, 20, 25];
 
 export const QuizToolsPage: React.FC<{ mode: 'notes-quiz' | 'mock-exam' | 'answer-timer' }> = ({ mode }) => {
   const { profile, language, recordQuizResult } = useApp();
@@ -36,6 +36,12 @@ export const QuizToolsPage: React.FC<{ mode: 'notes-quiz' | 'mock-exam' | 'answe
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [timerActive, setTimerActive] = useState(false);
+
+  // Text-only Custom Q&A Builder (separate Question paste & Answer paste)
+  const [inputMode, setInputMode] = useState<'ai' | 'custom'>('ai');
+  const [customQ, setCustomQ] = useState('');
+  const [customA, setCustomA] = useState('');
+  const [customPairs, setCustomPairs] = useState<Array<{ question: string; answer: string }>>([]);
 
   const isTimed = mode === 'mock-exam' || mode === 'answer-timer';
 
@@ -97,12 +103,13 @@ export const QuizToolsPage: React.FC<{ mode: 'notes-quiz' | 'mock-exam' | 'answe
     setAnswers({});
     setElapsedSeconds(0);
     setLoading(true);
+    const clampedCount = Math.max(1, Math.min(25, Math.round(Number(questionCount) || 5)));
     try {
       if (mode === 'notes-quiz' || notes.trim().length > 0) {
         const res = await apiPost<{ title: string; questions: GeneratedQuestion[] }>('/api/ai/notes-to-quiz', {
           notes,
           difficulty,
-          questionCount,
+          questionCount: clampedCount,
           types: mode === 'notes-quiz' ? includeTypes : ['mcq', 'true_false'],
           gradeLevel: profile?.gradeLevel || 10,
           language,
@@ -114,7 +121,7 @@ export const QuizToolsPage: React.FC<{ mode: 'notes-quiz' | 'mock-exam' | 'answe
           gradeLevel: profile?.gradeLevel || 10,
           subject,
           topic,
-          questionCount,
+          questionCount: clampedCount,
           difficulty,
           language,
         });
@@ -130,6 +137,53 @@ export const QuizToolsPage: React.FC<{ mode: 'notes-quiz' | 'mock-exam' | 'answe
     } finally {
       setLoading(false);
     }
+  };
+
+  const addCustomPair = () => {
+    const q = customQ.trim();
+    const a = customA.trim();
+    if (!q || !a) {
+      setError('Paste both a Question and an Answer to add a pair.');
+      return;
+    }
+    setError('');
+    setCustomPairs((prev) => [...prev, { question: q, answer: a }]);
+    setCustomQ('');
+    setCustomA('');
+  };
+
+  const startCustomQuiz = () => {
+    const pendingQ = customQ.trim();
+    const pendingA = customA.trim();
+    const allPairs =
+      pendingQ && pendingA ? [...customPairs, { question: pendingQ, answer: pendingA }] : customPairs;
+    if (allPairs.length === 0) {
+      setError('Add at least one Question and Answer pair first.');
+      return;
+    }
+    setError('');
+    setSubmitted(false);
+    setAnswers({});
+    setElapsedSeconds(0);
+    setTitle(`${subject} Custom Q&A Quiz`);
+    setQuestions(
+      allPairs.map((pair) => ({
+        type: 'short_answer',
+        question: pair.question,
+        options: [],
+        correctAnswer: pair.answer,
+        explanation: 'Compare your answer against your pasted model answer above.',
+      }))
+    );
+    if (pendingQ && pendingA) {
+      setCustomPairs(allPairs);
+      setCustomQ('');
+      setCustomA('');
+    }
+    if (isTimed) {
+      setSecondsLeft(Math.max(1, timeLimitMinutes) * 60);
+    }
+    setTimerActive(true);
   };
 
   const formatTime = (sec: number) => {
@@ -204,8 +258,148 @@ export const QuizToolsPage: React.FC<{ mode: 'notes-quiz' | 'mock-exam' | 'answe
         </div>
 
         {questions.length === 0 && (
-          <form onSubmit={generate} className="mt-6 space-y-4">
-            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="mt-6 space-y-5">
+            {/* Switch between AI Generation and Separate Q&A Paste */}
+            <div className="flex items-center gap-2 p-1 rounded-xl bg-[#F5F6FC] dark:bg-[#0B0F21] border border-[#E4E7F5] dark:border-[#222B52]">
+              <button
+                type="button"
+                onClick={() => {
+                  setInputMode('ai');
+                  setError('');
+                }}
+                className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition cursor-pointer ${
+                  inputMode === 'ai'
+                    ? 'bg-white dark:bg-[#192248] text-[#7047EB] dark:text-[#C4B5FD] shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                Generate with AI (Text)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setInputMode('custom');
+                  setError('');
+                }}
+                className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition cursor-pointer ${
+                  inputMode === 'custom'
+                    ? 'bg-white dark:bg-[#192248] text-[#7047EB] dark:text-[#C4B5FD] shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <SplitSquareVertical className="w-3.5 h-3.5" />
+                Separate Q &amp; A Paste ({customPairs.length})
+              </button>
+            </div>
+
+            {inputMode === 'custom' ? (
+              <div className="space-y-4">
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">Subject</label>
+                    <select
+                      value={subject}
+                      onChange={(e) => setSubject(e.target.value)}
+                      className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] px-3 py-2 text-sm text-[#10152B] dark:text-white"
+                    >
+                      {SUBJECTS.map((s) => (
+                        <option key={s} value={s}>{s}</option>
+                      ))}
+                    </select>
+                  </div>
+                  {isTimed && (
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">Time Limit (mins)</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={60}
+                        value={timeLimitMinutes}
+                        onChange={(e) => setTimeLimitMinutes(Number(e.target.value))}
+                        className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] px-3 py-2 text-sm text-[#10152B] dark:text-white tabular-nums"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid md:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold uppercase tracking-wide text-[#7047EB] dark:text-[#C4B5FD]">
+                      Question (Paste separately)
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={customQ}
+                      onChange={(e) => setCustomQ(e.target.value)}
+                      placeholder="Paste or type your quiz question here..."
+                      className="w-full rounded-xl border border-[#7047EB]/35 dark:border-[#7047EB]/45 bg-[#F5F6FC] dark:bg-[#0B0F21] p-3 text-sm text-[#10152B] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#7047EB]"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold uppercase tracking-wide text-[#0F9486] dark:text-[#5EEAD4]">
+                      Answer (Paste separately)
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={customA}
+                      onChange={(e) => setCustomA(e.target.value)}
+                      placeholder="Paste or type the correct answer here..."
+                      className="w-full rounded-xl border border-[#19B8A6]/35 dark:border-[#19B8A6]/45 bg-[#F5F6FC] dark:bg-[#0B0F21] p-3 text-sm text-[#10152B] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#19B8A6]"
+                    />
+                  </div>
+                </div>
+
+                {error && <p className="text-xs font-medium text-rose-600 dark:text-rose-400">{error}</p>}
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={addCustomPair}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#7047EB]/40 px-4 py-2 text-xs font-bold text-[#7047EB] dark:text-[#C4B5FD] hover:bg-[#7047EB]/10 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Add Q &amp; A Pair
+                  </button>
+                  <button
+                    type="button"
+                    onClick={startCustomQuiz}
+                    className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold text-white sv-gradient-bg cursor-pointer"
+                  >
+                    <Play className="w-4 h-4" />
+                    Start Custom Quiz ({customPairs.length + (customQ.trim() && customA.trim() ? 1 : 0)})
+                  </button>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Uses 0 credits</span>
+                </div>
+
+                {customPairs.length > 0 && (
+                  <ul className="divide-y divide-[#E4E7F5] dark:divide-[#222B52] rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F8F9FD] dark:bg-[#0B0F21] max-h-56 overflow-y-auto">
+                    {customPairs.map((pair, idx) => (
+                      <li key={idx} className="px-4 py-3 flex items-start justify-between gap-3 text-xs">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="font-bold text-[#10152B] dark:text-white">
+                            <span className="text-[#7047EB] dark:text-[#C4B5FD]">Q{idx + 1}:</span> {pair.question}
+                          </div>
+                          <div className="text-slate-600 dark:text-slate-300">
+                            <span className="font-bold text-[#0F9486] dark:text-[#5EEAD4]">A:</span> {pair.answer}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setCustomPairs((prev) => prev.filter((_, i) => i !== idx))}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"
+                          aria-label="Remove Q&A pair"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ) : (
+            <form onSubmit={generate} className="space-y-4">
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">Subject</label>
                 <select
@@ -232,18 +426,6 @@ export const QuizToolsPage: React.FC<{ mode: 'notes-quiz' | 'mock-exam' | 'answe
                 </select>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">Questions</label>
-                <input
-                  type="number"
-                  min={3}
-                  max={12}
-                  value={questionCount}
-                  onChange={(e) => setQuestionCount(Number(e.target.value))}
-                  className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] px-3 py-2 text-sm text-[#10152B] dark:text-white tabular-nums"
-                />
-              </div>
-
               {isTimed && (
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">Time Limit (mins)</label>
@@ -257,6 +439,41 @@ export const QuizToolsPage: React.FC<{ mode: 'notes-quiz' | 'mock-exam' | 'answe
                   />
                 </div>
               )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2">
+                How many questions do you want to create?
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                {COUNT_PRESETS.map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setQuestionCount(n)}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer tabular-nums ${
+                      questionCount === n
+                        ? 'bg-[#7047EB] text-white border-[#7047EB]'
+                        : 'border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] text-slate-700 dark:text-slate-200 hover:border-[#7047EB]/50'
+                    }`}
+                  >
+                    {n}
+                  </button>
+                ))}
+                <div className="inline-flex items-center gap-1.5 ml-1">
+                  <span className="text-xs text-slate-500 dark:text-slate-400">Custom:</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={25}
+                    value={questionCount}
+                    onChange={(e) => setQuestionCount(Math.max(1, Math.min(25, Math.round(Number(e.target.value) || 1))))}
+                    className="w-20 rounded-lg border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] px-2.5 py-1.5 text-xs font-bold text-[#10152B] dark:text-white tabular-nums"
+                    aria-label="Custom number of questions"
+                  />
+                  <span className="text-[11px] text-slate-400">(1–25)</span>
+                </div>
+              </div>
             </div>
 
             {mode === 'notes-quiz' ? (
@@ -285,36 +502,12 @@ export const QuizToolsPage: React.FC<{ mode: 'notes-quiz' | 'mock-exam' | 'answe
                   </div>
                 </div>
                 <div className="space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">Paste Study Notes</label>
-                    <StudyFileUploadButton
-                      compact
-                      language={language}
-                      label="Upload Notes / PDF"
-                      onExtracted={(res) => {
-                        setError('');
-                        setNotes(res.content);
-                        setTitle(res.title.replace(/\.[^.]+$/, ''));
-                      }}
-                      onError={(msg) => setError(msg)}
-                    />
-                  </div>
-                  <ImageToTextBar
-                    currentText={notes}
-                    buttonLabel="Upload Image (Auto OCR)"
-                    onExtractedText={(text, meta) => {
-                      setError('');
-                      setNotes(text);
-                      setTitle(meta.fileName.replace(/\.[^.]+$/, ''));
-                    }}
-                    onClearText={() => setNotes('')}
-                    onError={(msg) => setError(msg)}
-                  />
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">Paste Study Notes</label>
                   <textarea
                     rows={6}
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Paste your chapter notes, textbook summary, or drop a photo above to extract text automatically..."
+                    placeholder="Paste your chapter notes or textbook summary here..."
                     className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] p-3.5 text-sm text-[#10152B] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#7047EB]"
                     required
                   />
@@ -322,32 +515,7 @@ export const QuizToolsPage: React.FC<{ mode: 'notes-quiz' | 'mock-exam' | 'answe
               </>
             ) : (
               <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">Topic / Chapter Focus</label>
-                  <StudyFileUploadButton
-                    compact
-                    language={language}
-                    label="Upload Chapter / PDF"
-                    onExtracted={(res) => {
-                      setError('');
-                      setTopic(res.title.replace(/\.[^.]+$/, ''));
-                      setNotes(res.content);
-                    }}
-                    onError={(msg) => setError(msg)}
-                  />
-                </div>
-                <ImageToTextBar
-                  compact
-                  currentText={notes}
-                  buttonLabel="Upload Question Paper / Photo"
-                  onExtractedText={(text, meta) => {
-                    setError('');
-                    setTopic(meta.fileName.replace(/\.[^.]+$/, ''));
-                    setNotes(text);
-                  }}
-                  onClearText={() => setNotes('')}
-                  onError={(msg) => setError(msg)}
-                />
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">Topic / Chapter Focus</label>
                 <input
                   type="text"
                   value={topic}
@@ -360,12 +528,12 @@ export const QuizToolsPage: React.FC<{ mode: 'notes-quiz' | 'mock-exam' | 'answe
                   rows={notes ? 4 : 2}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Optional: extracted image text or pasted syllabus/chapter content appears here (editable)..."
+                  placeholder="Optional: paste syllabus or chapter notes here..."
                   className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] p-3 text-xs text-[#10152B] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#7047EB]"
                 />
                 {notes && (
                   <div className="flex items-center justify-between gap-2 rounded-xl bg-[#7047EB]/8 dark:bg-[#7047EB]/18 px-3 py-2 text-xs text-[#7047EB] dark:text-[#C4B5FD]">
-                    <span className="truncate">Uploaded content attached ({notes.length.toLocaleString()} chars) — questions will be generated directly from this file.</span>
+                    <span className="truncate">Notes attached ({notes.length.toLocaleString()} chars) — questions will be generated directly from this text.</span>
                     <button type="button" onClick={() => setNotes('')} className="font-bold hover:underline shrink-0 cursor-pointer">
                       Remove
                     </button>
@@ -388,6 +556,8 @@ export const QuizToolsPage: React.FC<{ mode: 'notes-quiz' | 'mock-exam' | 'answe
               {loading && <StudyverseSpinner size="sm" label="Generating questions..." />}
             </div>
           </form>
+            )}
+          </div>
         )}
       </div>
 

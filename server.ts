@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express, { type Request, type Response, type NextFunction } from 'express';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -109,30 +110,6 @@ function getAudioGeminiClient(): GoogleGenAI {
     });
   }
   return cachedAudioAi;
-}
-
-// Dedicated v1beta client for Video generation (gemini-omni-1.2-flash) with 5-minute timeout
-let cachedMediaAi: GoogleGenAI | null = null;
-let cachedMediaKey = '';
-function getMediaGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    const err = new Error('AI service is not configured yet. Please set GEMINI_API_KEY in Settings > Secrets.');
-    (err as Error & { statusCode?: number }).statusCode = 503;
-    throw err;
-  }
-  if (!cachedMediaAi || cachedMediaKey !== apiKey) {
-    cachedMediaKey = apiKey;
-    cachedMediaAi = new GoogleGenAI({
-      apiKey,
-      apiVersion: 'v1beta',
-      httpOptions: {
-        timeout: 300_000,
-        headers: { 'User-Agent': 'aistudio-build' },
-      },
-    });
-  }
-  return cachedMediaAi;
 }
 
 interface NotebookSourcePayload {
@@ -873,257 +850,289 @@ app.post('/api/admin/guest/reset-lock', requireVerifiedAdmin, async (_req, res) 
 });
 
 // ============================================================================
-// SEPARATE AI PHOTO GENERATOR & AI VIDEO GENERATOR STUDIO ROUTES
+// STANDALONE AI CHATBOT (SEPARATE FROM AI TUTOR & NOTEBOOK CHAT)
 // ============================================================================
 
-const PHOTO_STYLE_2D: Record<string, string> = {
-  cartoon: 'Authentic flat 2D cartoon illustration, crisp black ink outlines, cel-shaded flat color fills, expressive 2D shapes, ZERO 3D rendering, no photorealistic lighting.',
-  anime: 'Authentic 2D Japanese anime illustration, clean hand-drawn line art, vibrant cel-shading, painted 2D background, classic studio anime key visual, strictly flat 2D medium.',
-  educational: 'Clean 2D educational textbook illustration, flat vector diagrams, neat visual callouts, crisp outlines, high-contrast color coding, clear instructional layout, strictly 2D.',
-  vector: 'Minimal flat 2D vector art illustration, crisp geometric curves, solid vibrant swatches, modern editorial vector style, zero gradients imitating 3D.',
-  character: 'Authentic 2D character design sheet art, clean linework, flat cel colors, clear silhouette, hand-illustrated 2D turnaround style.',
-  background: 'Hand-painted 2D animated background art, crisp layered gouache/cel aesthetic, sweeping flat atmospheric color planes, zero 3D CGI rendering.',
-  diagram: 'Precision 2D technical/scientific educational diagram, clean labeled vector lines, schematic flat shapes, crystal-clear visual hierarchy, strictly 2D.',
+const CHATBOT_MODE_PROMPTS: Record<string, string> = {
+  general: 'You are STUDYVERSE AI Chatbot, a warm, sharp, versatile assistant. Answer any question clearly with structured formatting when helpful.',
+  study: 'You are STUDYVERSE Study Assistant. Explain difficult concepts step by step using everyday analogies, concise bullet points, and quick check-yourself prompts.',
+  creative: 'You are STUDYVERSE Creative Assistant. Brainstorm bold original ideas, stories, scripts, slogans, art/video concepts, and imaginative angles.',
+  coding: 'You are STUDYVERSE Coding Assistant. Explain programming concepts clearly, debug step by step, and provide clean, well-commented code blocks.',
+  writing: 'You are STUDYVERSE Writing Assistant. Draft, polish, rewrite, summarize, and structure essays, emails, reports, and speeches with clarity and natural tone.',
 };
 
-const PHOTO_STYLE_3D: Record<string, string> = {
-  character: 'High-craft 3D stylized character render, physically-based subsurface scattering, soft studio rim lighting, tactile materials, deep shadows, volumetric ambient occlusion, cinematic depth of field.',
-  cartoon: 'Charming 3D animated movie cartoon model, sculpted clay/vinyl surfaces, global illumination, soft shadows, expressive dimensional proportions, studio-grade 3D render.',
-  object: 'Photorealistic 3D object render, accurate PBR reflections, realistic metallic/glass/fabric micro-textures, crisp directional shadows, studio cyclorama depth.',
-  environment: 'Expansive cinematic 3D environment render, volumetric god-rays, atmospheric fog, physically accurate lighting, deep parallax depth, detailed 3D architecture and terrain.',
-  educational: 'Detailed 3D educational cutaway model, clean anatomical/mechanical layered depth, studio softbox illumination, realistic tactile materials, high-clarity 3D render.',
-  product: 'Commercial 3D product render, studio softbox reflections, crisp contact shadows, subtle depth of field, ultra-sharp surface micro-textures, luxury dimensional presentation.',
-};
-
-app.post('/api/studio/photo', aiRateLimiter, requireCredits('photo-studio'), async (req, res) => {
+app.post('/api/chatbot', aiRateLimiter, requireCredits('ai-chatbot'), async (req, res) => {
   try {
     const {
-      prompt = '',
-      mode = '2d',
-      style = 'educational',
-      aspectRatio = '16:9',
-      resolution = '2K',
-      referenceImageBase64 = '',
-      referenceMimeType = 'image/jpeg',
-      editInstruction = '',
+      message = '',
+      mode = 'general',
+      history = [],
+      language = 'auto',
+      attachmentText = '',
+      attachmentName = '',
+      attachmentImageBase64 = '',
+      attachmentImageMimeType = 'image/jpeg',
     } = req.body ?? {};
 
-    const cleanPrompt = String(prompt || '').trim().slice(0, 2000);
-    if (!cleanPrompt) {
-      res.status(400).json({ error: 'Please describe the image you want to generate.' });
+    const cleanMessage = String(message || '').trim().slice(0, 6000);
+    if (!cleanMessage && !attachmentText && !attachmentImageBase64) {
+      res.status(400).json({ error: 'Please type a message or attach a file.' });
       return;
     }
 
-    const is3D = String(mode).toLowerCase() === '3d';
-    const allowedAspects = ['1:1', '3:4', '4:3', '9:16', '16:9'];
-    const safeAspect = allowedAspects.includes(String(aspectRatio)) ? String(aspectRatio) : '16:9';
-    const allowedRes = ['1K', '2K', '4K'];
-    const safeRes = allowedRes.includes(String(resolution).toUpperCase()) ? String(resolution).toUpperCase() : '2K';
+    const modeKey = String(mode).toLowerCase();
+    const systemRole = CHATBOT_MODE_PROMPTS[modeKey] || CHATBOT_MODE_PROMPTS.general;
 
-    const styleDirective = is3D
-      ? (PHOTO_STYLE_3D[String(style)] || PHOTO_STYLE_3D.educational)
-      : (PHOTO_STYLE_2D[String(style)] || PHOTO_STYLE_2D.educational);
+    const langDirective =
+      language === 'hi'
+        ? 'Reply strictly in Hindi (Devanagari script).'
+        : language === 'kn'
+          ? 'Reply strictly in Kannada script.'
+          : language === 'hinglish'
+            ? 'Reply naturally in Roman Hindi (Hinglish).'
+            : language === 'en'
+              ? 'Reply in clear natural English.'
+              : 'Automatically mirror the user’s language and script (English, Hindi, Kannada, Roman Hindi/Hinglish, or any other language they use).';
 
-    const artDirection = is3D
-      ? `VISUAL MEDIUM: TRUE 3D RENDER. ${styleDirective} Strictly render genuine three-dimensional geometry, perspective depth, physical lighting, contact shadows, and surface textures.`
-      : `VISUAL MEDIUM: TRUE 2D ARTWORK. ${styleDirective} Strictly DO NOT render as a 3D model, CGI, or photograph.`;
+    const cleanHistory = Array.isArray(history)
+      ? history
+          .slice(-14)
+          .filter((h) => h && typeof h.text === 'string' && (h.role === 'user' || h.role === 'assistant'))
+          .map((h) => `${h.role === 'user' ? 'User' : 'Assistant'}: ${String(h.text).slice(0, 2000)}`)
+          .join('\n')
+      : '';
 
-    const fullPrompt = editInstruction
-      ? `${artDirection}\n\nEDIT REQUEST: ${String(editInstruction).slice(0, 600)}\nBASE SCENE: ${cleanPrompt}`
-      : `${artDirection}\n\nSUBJECT: ${cleanPrompt}`;
+    const docContext = typeof attachmentText === 'string' && attachmentText.trim()
+      ? `\n\n[ATTACHED DOCUMENT: ${String(attachmentName || 'document').slice(0, 120)}]\n${attachmentText.trim().slice(0, 24000)}\n[END DOCUMENT]`
+      : '';
+
+    const promptText = [
+      systemRole,
+      langDirective,
+      cleanHistory ? `Conversation history:\n${cleanHistory}` : '',
+      docContext,
+      `User: ${cleanMessage || 'Please analyze the attached file and summarize the key points.'}`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
 
     const ai = getGeminiClient();
     const inputParts: Array<Record<string, unknown>> = [];
-    const cleanRef = typeof referenceImageBase64 === 'string' && referenceImageBase64.includes(',')
-      ? referenceImageBase64.split(',')[1]
-      : String(referenceImageBase64 || '').trim();
 
-    if (cleanRef) {
-      const refCheck = checkBase64BinaryLimit(cleanRef);
-      if (!refCheck.ok) {
-        res.status(413).json({
-          error: `Reference image is ${refCheck.binaryMb} MB, exceeding the ${refCheck.maxMb} MB inline limit.`,
-        });
+    const cleanImg = typeof attachmentImageBase64 === 'string' && attachmentImageBase64.includes(',')
+      ? attachmentImageBase64.split(',')[1]
+      : String(attachmentImageBase64 || '').trim();
+    if (cleanImg) {
+      const check = checkBase64BinaryLimit(cleanImg);
+      if (!check.ok) {
+        res.status(413).json({ error: `Attached image is ${check.binaryMb} MB, exceeding ${check.maxMb} MB limit.` });
         return;
       }
-      const validMime = ['image/jpeg', 'image/png', 'image/webp'].includes(referenceMimeType) ? referenceMimeType : 'image/jpeg';
-      inputParts.push({ type: 'image', mime_type: validMime, data: cleanRef });
+      const safeMime = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(attachmentImageMimeType)
+        ? attachmentImageMimeType
+        : 'image/jpeg';
+      inputParts.push({ type: 'image', mime_type: safeMime, data: cleanImg });
     }
-    inputParts.push({ type: 'text', text: fullPrompt });
+    inputParts.push({ type: 'text', text: promptText });
 
     const interaction = await ai.interactions.create({
-      model: 'gemini-nano-banana-3',
+      model: 'gemini-helium',
       input: inputParts as unknown as string,
-      response_format: {
-        type: 'image',
-        aspect_ratio: safeAspect,
-        image_size: safeRes,
-      } as unknown as Record<string, unknown>,
-      generation_config: { thinking_level: 'minimal' } as unknown as Record<string, unknown>,
     });
 
-    const outImg = (interaction as unknown as { output_image?: { data?: string; mime_type?: string } }).output_image;
-    const base64 = outImg?.data || '';
-    if (!base64) {
-      res.status(502).json({ error: 'Image model returned no image data. Please try refining your prompt.' });
+    const reply = (interaction.output_text || '').trim();
+    if (!reply) {
+      res.status(502).json({ error: 'The assistant returned an empty response. Please try again.' });
       return;
     }
 
-    res.json({
-      imageBase64: base64,
-      mimeType: outImg?.mime_type || 'image/png',
-      mode: is3D ? '3d' : '2d',
-      style: String(style),
-      aspectRatio: safeAspect,
-      resolution: safeRes,
-      modelUsed: 'gemini-nano-banana-3',
-    });
+    res.json({ reply, mode: modeKey });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes('not found') || msg.includes('PERMISSION_DENIED') || msg.includes('403') || msg.includes('billing') || msg.includes('paid')) {
-      res.status(402).json({
-        error: 'AI Photo Generation (gemini-nano-banana-3) requires a paid Gemini API key with billing enabled. Your credits were automatically refunded.',
-        code: 'PAID_API_REQUIRED',
-      });
-      return;
-    }
-    handleGeminiError(res, err, 'Could not generate image right now. Your credits were refunded.');
+    handleGeminiError(res, err, 'AI Chatbot could not respond right now. Your credits were refunded.');
   }
 });
 
-const VIDEO_STYLE_2D: Record<string, string> = {
-  cartoon: 'Authentic 2D cel-shaded cartoon animation, hand-drawn frame-by-frame motion, crisp ink outlines, vibrant flat color palettes, squash-and-stretch 2D movement, painted 2D parallax background, zero 3D CGI.',
-  anime: 'Authentic 2D Japanese anime animation, expressive hand-drawn line art, dynamic anime camera pan, cel-shaded light streaks, flowing 2D hair/cloth motion, painted sky backgrounds.',
-  educational: 'Clean 2D animated educational explainer, smooth flat vector motion graphics, sliding diagrams, clear visual transitions, crisp icons and callout arrows, strictly flat 2D animation.',
-  whiteboard: 'Classic 2D frame-by-frame whiteboard sketch animation, crisp marker line reveal, clean hand-drawn flat icons, instructional pacing, strictly 2D.',
+// ============================================================================
+// FEATURE 25: SECURE AUTHENTICATED GROUP CHAT MEDIA UPLOAD & DOWNLOAD
+// Files stored outside static public root with strict MIME allowlist, size cap,
+// path traversal protection, and per-member access control metadata.
+// ============================================================================
+
+const CHAT_UPLOAD_ROOT = process.env.VERCEL || process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME
+  ? path.resolve('/tmp', 'studyverse-chat-uploads')
+  : path.resolve(process.cwd(), 'data', 'chat-uploads');
+
+const CHAT_META_FILE = path.join(CHAT_UPLOAD_ROOT, '_meta.json');
+const MAX_CHAT_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
+
+const ALLOWED_CHAT_MIME: Record<string, 'image' | 'pdf' | 'document' | 'audio' | 'video'> = {
+  'image/jpeg': 'image',
+  'image/png': 'image',
+  'image/webp': 'image',
+  'image/gif': 'image',
+  'application/pdf': 'pdf',
+  'text/plain': 'document',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'document',
+  'application/msword': 'document',
+  'audio/mpeg': 'audio',
+  'audio/wav': 'audio',
+  'audio/ogg': 'audio',
+  'audio/webm': 'audio',
+  'video/mp4': 'video',
+  'video/webm': 'video',
+  'video/quicktime': 'video',
 };
 
-const VIDEO_STYLE_3D: Record<string, string> = {
-  cinematic: 'High-end 3D CGI animation, physically-based rendering, volumetric lighting, realistic depth of field, sweeping 3D dolly camera movement, detailed global illumination and contact shadows.',
-  cartoon: '3D animated feature-film cartoon style, expressive sculpted 3D characters, warm subsurface scattering, soft studio shadows, fluid 3D character animation.',
-  educational: '3D interactive scientific visualization animation, smooth orbital camera around a cutaway 3D model, crisp PBR surface textures, dramatic layered depth and lighting.',
-  environment: 'Realistic 3D architectural and nature flythrough, volumetric fog, sun shafts, physically accurate water/foliage motion, deep cinematic parallax.',
-};
+interface ChatFileMeta {
+  fileId: string;
+  storedName: string;
+  originalName: string;
+  mimeType: string;
+  kind: 'image' | 'pdf' | 'document' | 'audio' | 'video';
+  sizeBytes: number;
+  ownerId: string;
+  allowedMemberIds: string[];
+  createdAtMs: number;
+}
 
-app.post('/api/studio/video', aiRateLimiter, requireCredits('video-studio'), async (req, res) => {
+function readChatMeta(): Record<string, ChatFileMeta> {
   try {
-    const {
-      prompt = '',
-      mode = '2d',
-      style = 'educational',
-      aspectRatio = '16:9',
-      duration = '6s',
-      resolution = '1080p',
-      startImageBase64 = '',
-      startImageMimeType = 'image/jpeg',
-      referenceImages = [],
-      previousInteractionId = '',
-    } = req.body ?? {};
+    if (fs.existsSync(CHAT_META_FILE)) {
+      return JSON.parse(fs.readFileSync(CHAT_META_FILE, 'utf-8')) as Record<string, ChatFileMeta>;
+    }
+  } catch {
+    // Fallback to empty metadata object
+  }
+  return {};
+}
 
-    const cleanPrompt = String(prompt || '').trim().slice(0, 2000);
-    if (!cleanPrompt) {
-      res.status(400).json({ error: 'Please enter a video prompt describing the scene.' });
+function writeChatMeta(meta: Record<string, ChatFileMeta>) {
+  fs.mkdirSync(CHAT_UPLOAD_ROOT, { recursive: true });
+  const tmp = `${CHAT_META_FILE}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(meta, null, 2), 'utf-8');
+  fs.renameSync(tmp, CHAT_META_FILE);
+}
+
+app.post('/api/chat/upload', aiRateLimiter, async (req, res) => {
+  try {
+    const user = await verifyBearerToken(req);
+    if (!user) {
+      res.status(401).json({ error: 'Sign in with a verified account to share files in chat.' });
       return;
     }
 
-    const is3D = String(mode).toLowerCase() === '3d';
-    const safeAspect = String(aspectRatio) === '9:16' ? '9:16' : '16:9';
-    const rawDuration = Math.min(15, Math.max(3, parseInt(String(duration), 10) || 6));
-    const safeDuration = `${rawDuration}s`;
-    const allowedRes = ['360p', '720p', '1080p', '4k'];
-    const requestedRes = String(resolution).toLowerCase();
-    const safeRes = allowedRes.includes(requestedRes) ? requestedRes : '1080p';
-
-    const styleDirective = is3D
-      ? (VIDEO_STYLE_3D[String(style)] || VIDEO_STYLE_3D.educational)
-      : (VIDEO_STYLE_2D[String(style)] || VIDEO_STYLE_2D.educational);
-
-    const artDirection = is3D
-      ? `VISUAL MEDIUM: TRUE 3D ANIMATED VIDEO. ${styleDirective} Must visibly show three-dimensional depth, orbiting/dolly camera perspective, real shadows, and dimensional PBR materials.`
-      : `VISUAL MEDIUM: TRUE 2D ANIMATED VIDEO. ${styleDirective} Must strictly look like genuine flat 2D animation with 2D character/background motion — DO NOT render as 3D CGI.`;
-
-    const mediaAi = getMediaGeminiClient();
-    const inputParts: Array<Record<string, unknown>> = [];
-
-    const cleanStart = typeof startImageBase64 === 'string' && startImageBase64.includes(',')
-      ? startImageBase64.split(',')[1]
-      : String(startImageBase64 || '').trim();
-    if (cleanStart) {
-      const check = checkBase64BinaryLimit(cleanStart);
-      if (!check.ok) {
-        res.status(413).json({ error: `Start image is ${check.binaryMb} MB, exceeding ${check.maxMb} MB limit.` });
-        return;
-      }
-      inputParts.push({
-        type: 'image',
-        mime_type: ['image/jpeg', 'image/png', 'image/webp'].includes(startImageMimeType) ? startImageMimeType : 'image/jpeg',
-        data: cleanStart,
-      });
+    const { fileName = 'attachment', mimeType = '', dataBase64 = '', allowedMemberIds = [] } = req.body ?? {};
+    const cleanMime = String(mimeType || '').toLowerCase().trim();
+    const kind = ALLOWED_CHAT_MIME[cleanMime];
+    if (!kind) {
+      res.status(400).json({ error: 'Unsupported file type. Allowed: images, PDF, TXT/DOC/DOCX, audio, and MP4/WebM video.' });
+      return;
     }
 
-    if (Array.isArray(referenceImages)) {
-      for (const ref of referenceImages.slice(0, 6)) {
-        if (ref && typeof ref.base64 === 'string') {
-          const cleanRef = ref.base64.includes(',') ? ref.base64.split(',')[1] : ref.base64;
-          if (cleanRef && checkBase64BinaryLimit(cleanRef).ok) {
-            inputParts.push({
-              type: 'image',
-              mime_type: ['image/jpeg', 'image/png', 'image/webp'].includes(ref.mimeType) ? ref.mimeType : 'image/jpeg',
-              data: cleanRef,
-            });
-          }
+    const rawBase64 = typeof dataBase64 === 'string' && dataBase64.includes(',')
+      ? dataBase64.split(',')[1]
+      : String(dataBase64 || '').trim();
+    if (!rawBase64) {
+      res.status(400).json({ error: 'Missing file payload.' });
+      return;
+    }
+
+    const buffer = Buffer.from(rawBase64, 'base64');
+    if (buffer.length === 0 || buffer.length > MAX_CHAT_FILE_BYTES) {
+      res.status(413).json({ error: 'File must be between 1 byte and 10 MB.' });
+      return;
+    }
+
+    const safeMembers = new Set<string>([user.uid]);
+    if (Array.isArray(allowedMemberIds)) {
+      for (const m of allowedMemberIds.slice(0, 12)) {
+        if (typeof m === 'string' && m.trim().length > 0 && m.trim().length <= 128) {
+          safeMembers.add(m.trim());
         }
       }
     }
 
-    inputParts.push({ type: 'text', text: `${artDirection}\n\nSCENE: ${cleanPrompt}` });
-
-    const interaction = await mediaAi.interactions.create({
-      model: 'gemini-omni-1.2-flash',
-      input: inputParts as unknown as string,
-      store: true,
-      ...(typeof previousInteractionId === 'string' && previousInteractionId.trim()
-        ? { previous_interaction_id: previousInteractionId.trim() }
-        : {}),
-      response_format: {
-        type: 'video',
-        aspect_ratio: safeAspect,
-        duration: safeDuration,
-        resolution: safeRes,
-      } as unknown as Record<string, unknown>,
-    });
-
-    const outVideo = (interaction as unknown as {
-      output_video?: { data?: string; mime_type?: string; uri?: string };
-      id?: string;
-    });
-    const videoBase64 = outVideo.output_video?.data || '';
-    if (!videoBase64) {
-      res.status(502).json({ error: 'Video model returned no video output. Please try a simpler prompt.' });
+    const fileId = `cf_${crypto.randomBytes(12).toString('hex')}`;
+    const safeExt = cleanMime.split('/')[1]?.replace(/[^a-z0-9]/g, '').slice(0, 8) || 'bin';
+    const storedName = `${fileId}.${safeExt}`;
+    const targetPath = path.resolve(CHAT_UPLOAD_ROOT, storedName);
+    const rootWithSep = CHAT_UPLOAD_ROOT.endsWith(path.sep) ? CHAT_UPLOAD_ROOT : CHAT_UPLOAD_ROOT + path.sep;
+    if (!targetPath.startsWith(rootWithSep)) {
+      res.status(400).json({ error: 'Invalid file destination.' });
       return;
     }
+
+    fs.mkdirSync(CHAT_UPLOAD_ROOT, { recursive: true });
+    fs.writeFileSync(targetPath, buffer);
+
+    const safeOriginalName = path.basename(String(fileName || 'attachment')).replace(/[\r\n"]/g, '').slice(0, 120);
+    const meta = readChatMeta();
+    meta[fileId] = {
+      fileId,
+      storedName,
+      originalName: safeOriginalName || 'attachment',
+      mimeType: cleanMime,
+      kind,
+      sizeBytes: buffer.length,
+      ownerId: user.uid,
+      allowedMemberIds: Array.from(safeMembers),
+      createdAtMs: Date.now(),
+    };
+    writeChatMeta(meta);
 
     res.json({
-      interactionId: outVideo.id || '',
-      videoBase64,
-      mimeType: outVideo.output_video?.mime_type || 'video/mp4',
-      mode: is3D ? '3d' : '2d',
-      style: String(style),
-      aspectRatio: safeAspect,
-      duration: safeDuration,
-      resolution: safeRes,
-      modelUsed: 'gemini-omni-1.2-flash',
+      fileId,
+      name: meta[fileId].originalName,
+      mimeType: cleanMime,
+      sizeBytes: buffer.length,
+      kind,
+      url: `/api/chat/files/${fileId}`,
     });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes('not found') || msg.includes('PERMISSION_DENIED') || msg.includes('403') || msg.includes('billing') || msg.includes('paid')) {
-      res.status(402).json({
-        error: 'AI Video Generation (gemini-omni-1.2-flash) requires a paid Gemini API key with billing enabled. Your credits were automatically refunded.',
-        code: 'PAID_API_REQUIRED',
-      });
+    res.status(500).json({ error: err instanceof Error ? err.message : 'File upload failed.' });
+  }
+});
+
+app.get('/api/chat/files/:fileId', async (req, res) => {
+  try {
+    const user = await verifyBearerToken(req);
+    if (!user) {
+      res.status(401).json({ error: 'Authentication required to view shared chat files.' });
       return;
     }
-    handleGeminiError(res, err, 'Could not generate video right now. Your credits were refunded.');
+
+    const fileId = String(req.params.fileId || '').trim();
+    if (!/^cf_[a-f0-9]{24}$/.test(fileId)) {
+      res.status(400).json({ error: 'Invalid file identifier.' });
+      return;
+    }
+
+    const meta = readChatMeta();
+    const record = meta[fileId];
+    if (!record) {
+      res.status(404).json({ error: 'Shared file not found.' });
+      return;
+    }
+
+    if (record.ownerId !== user.uid && !record.allowedMemberIds.includes(user.uid)) {
+      res.status(403).json({ error: 'You are not authorized to access this shared file.' });
+      return;
+    }
+
+    const targetPath = path.resolve(CHAT_UPLOAD_ROOT, record.storedName);
+    const rootWithSep = CHAT_UPLOAD_ROOT.endsWith(path.sep) ? CHAT_UPLOAD_ROOT : CHAT_UPLOAD_ROOT + path.sep;
+    if (!targetPath.startsWith(rootWithSep) || !fs.existsSync(targetPath)) {
+      res.status(404).json({ error: 'File payload unavailable.' });
+      return;
+    }
+
+    res.setHeader('Content-Type', record.mimeType);
+    res.setHeader('Content-Disposition', `inline; filename="${record.originalName}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.sendFile(targetPath);
+  } catch {
+    res.status(500).json({ error: 'Could not retrieve file.' });
   }
 });
 
@@ -1251,13 +1260,15 @@ app.post('/api/ai/smart-tool', aiRateLimiter, requireCredits((req) => {
       style = 'short',
       gradeLevel = 10,
       language = 'auto',
+      pointCount = 5,
     } = req.body ?? {};
     const cleanText = typeof content === 'string' ? content.trim().slice(0, 35000) : '';
     if (cleanText.length < 15) {
-      res.status(400).json({ error: 'Please paste text, enter a topic, or upload a file (15+ characters).' });
+      res.status(400).json({ error: 'Please paste text or enter a topic (15+ characters).' });
       return;
     }
     const clampedGrade = Math.min(12, Math.max(1, Number(gradeLevel) || 10));
+    const clampedPointCount = Math.min(25, Math.max(1, Math.round(Number(pointCount) || 5)));
     const ai = getGeminiClient();
 
     const stylePrompt =
@@ -1284,7 +1295,7 @@ app.post('/api/ai/smart-tool', aiRateLimiter, requireCredits((req) => {
         `You are STUDYVERSE ${tool === 'notes' ? 'AI Notes Generator' : 'Smart Summarizer'} for a Class ${clampedGrade} student.`,
         'Stay strictly faithful to the provided content — do not invent unsupported facts.',
         stylePrompt,
-        'Return JSON with `title`, `output` (clean Markdown string with tasteful educational emojis), and `keyPoints` (4-6 short takeaway bullets).',
+        `Return JSON with \`title\`, \`output\` (clean Markdown string with tasteful educational emojis), and \`keyPoints\` (exactly ${clampedPointCount} short takeaway bullet${clampedPointCount === 1 ? '' : 's'}).`,
         languageDirective(language, cleanText.slice(0, 600)),
       ].join(' '),
       generation_config: { thinking_level: 'minimal' },
@@ -1312,7 +1323,7 @@ app.post('/api/ai/smart-tool', aiRateLimiter, requireCredits((req) => {
     res.json({
       title: parsed.title || (tool === 'notes' ? 'Generated Study Notes' : 'Smart Summary'),
       output: parsed.output,
-      keyPoints: Array.isArray(parsed.keyPoints) ? parsed.keyPoints.slice(0, 8) : [],
+      keyPoints: Array.isArray(parsed.keyPoints) ? parsed.keyPoints.slice(0, clampedPointCount) : [],
       detectedLanguage: detectServerLanguage(cleanText.slice(0, 600)),
     });
   } catch (err) {
@@ -1328,7 +1339,7 @@ app.post('/api/ai/notes-to-quiz', aiRateLimiter, requireCredits('notes-to-quiz')
       res.status(400).json({ error: 'Please paste at least a short paragraph of study notes (20+ characters).' });
       return;
     }
-    const count = Math.min(12, Math.max(3, Number(questionCount) || 6));
+    const count = Math.min(25, Math.max(1, Math.round(Number(questionCount) || 6)));
     const clampedGrade = Math.min(12, Math.max(1, Number(gradeLevel) || 8));
     const allowedTypes = Array.isArray(types) && types.length > 0
       ? types.filter((t: string) => ['mcq', 'true_false', 'short_answer'].includes(t))
@@ -1518,7 +1529,7 @@ app.post('/api/ai/pdf-analyze', aiRateLimiter, requireCredits('pdf-upload'), asy
 app.post('/api/ai/exam-generate', aiRateLimiter, requireCredits('mock-exams'), async (req, res) => {
   try {
     const { gradeLevel = 10, subject = 'Mathematics', topic = 'General Revision', questionCount = 8, difficulty = 'medium', language = 'en' } = req.body ?? {};
-    const count = Math.min(15, Math.max(4, Number(questionCount) || 8));
+    const count = Math.min(25, Math.max(1, Math.round(Number(questionCount) || 8)));
     const clampedGrade = Math.min(12, Math.max(1, Number(gradeLevel) || 10));
 
     const ai = getGeminiClient();
@@ -1777,6 +1788,128 @@ Rules:
     });
   } catch (err) {
     handleGeminiError(res, err, 'Automatic text extraction failed. Please try a clearer photo.');
+  }
+});
+
+// 6c. Strict Question & Answer Image Recognizer & Verifier
+// Verifies & separates Question vs Answer ONLY when BOTH words "question" and "answer"
+// are literally written in the recognized image text (case-insensitive word match).
+app.post('/api/ai/parse-qa-image', aiRateLimiter, requireCredits('ocr-extract'), async (req, res) => {
+  try {
+    const { base64Data, mimeType = 'image/jpeg', fileName = 'qa-image' } = req.body ?? {};
+    if (typeof base64Data !== 'string' || !base64Data.trim()) {
+      res.status(400).json({ error: 'Please upload or paste a valid image (JPG, JPEG, PNG, or WEBP).' });
+      return;
+    }
+
+    const cleanBase64 = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
+    const validMime = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'].includes(String(mimeType).toLowerCase())
+      ? (String(mimeType).toLowerCase() === 'image/jpg' ? 'image/jpeg' : String(mimeType).toLowerCase())
+      : 'image/jpeg';
+
+    const imgSizeCheck = checkBase64BinaryLimit(cleanBase64);
+    if (!imgSizeCheck.ok) {
+      res.status(413).json({
+        error: `Image payload is ${imgSizeCheck.binaryMb} MB, exceeding the ${imgSizeCheck.maxMb} MB inline limit.`,
+      });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      input: [
+        {
+          type: 'image',
+          mime_type: validMime,
+          data: cleanBase64,
+        },
+        {
+          type: 'text',
+          text: `Read ALL visible printed and handwritten text from "${String(fileName).slice(0, 120)}" verbatim in exact reading order. Also extract separate question/answer pairs ONLY if the literal English word "Question" (any capitalization, e.g. Question, QUESTION, Question:, Question 1) AND the literal English word "Answer" (any capitalization, e.g. Answer, ANSWER, Answer:, Answer 1) are both actually written in the image. Do NOT guess or infer missing labels like "Q:" or "A:" as the full word "Question" or "Answer".`,
+        },
+      ],
+      system_instruction: `You are a strict verbatim OCR and Question/Answer separator.
+Rules:
+1. rawText MUST contain EVERY readable word from the image verbatim in the original language and script. Never invent words, never add emojis, never translate.
+2. NEVER rewrite "Q." or "Q1:" into "Question" — keep the exact characters visible in the image inside rawText.
+3. For pairs, split each labeled Question section and its matching Answer section cleanly without altering the user's wording (strip only the leading "Question:"/"Answer:" header label from each field).
+4. If the image does NOT literally show both the full word "Question" and the full word "Answer", return an empty pairs array [].`,
+      generation_config: { thinking_level: 'minimal' },
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            rawText: { type: 'string' },
+            detectedLanguage: { type: 'string' },
+            pairs: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  question: { type: 'string' },
+                  answer: { type: 'string' },
+                },
+                required: ['question', 'answer'],
+              },
+            },
+          },
+          required: ['rawText', 'detectedLanguage', 'pairs'],
+        },
+      },
+    });
+
+    const parsed = safeParseJson<{
+      rawText?: string;
+      detectedLanguage?: string;
+      pairs?: Array<{ question?: string; answer?: string }>;
+    } | null>(interaction.output_text, null);
+
+    if (!parsed || typeof parsed !== 'object') {
+      res.status(502).json({ error: 'Could not read text from this image. Please try a clearer, well-lit photo.' });
+      return;
+    }
+
+    const rawText = String(parsed.rawText || '').trim();
+    // Deterministic server-side enforcement: verify ONLY if BOTH full words are written
+    const hasQuestionWord = /\bquestions?\b/i.test(rawText);
+    const hasAnswerWord = /\banswers?\b/i.test(rawText);
+    const verified = Boolean(rawText && hasQuestionWord && hasAnswerWord);
+
+    let pairs: Array<{ question: string; answer: string }> = [];
+    if (verified && Array.isArray(parsed.pairs)) {
+      pairs = parsed.pairs
+        .map((p) => ({
+          question: String(p?.question || '').trim(),
+          answer: String(p?.answer || '').trim(),
+        }))
+        .filter((p) => p.question || p.answer);
+    }
+
+    const missingWords: string[] = [];
+    if (!hasQuestionWord) missingWords.push('"Question"');
+    if (!hasAnswerWord) missingWords.push('"Answer"');
+
+    const message = verified
+      ? `Verified! Both "Question" and "Answer" words were detected (${pairs.length} item${pairs.length === 1 ? '' : 's'} separated).`
+      : !rawText
+        ? 'No readable text was found in this image. Try a brighter, sharper photo.'
+        : `Not verified: This option only verifies when both the word "Question" and the word "Answer" are written in the image. Missing: ${missingWords.join(' and ')}.`;
+
+    res.json({
+      rawText,
+      detectedLanguage: String(parsed.detectedLanguage || 'Unknown').trim(),
+      hasQuestionWord,
+      hasAnswerWord,
+      verified,
+      pairs,
+      message,
+    });
+  } catch (err) {
+    handleGeminiError(res, err, 'Could not analyze Question & Answer image. Please try again.');
   }
 });
 
@@ -2337,10 +2470,11 @@ app.post('/api/notebook/studio', aiRateLimiter, requireCredits('notebook-studio'
     const ai = getGeminiClient();
 
     if (type === 'mind_map') {
+      const branchCount = Math.max(1, Math.min(25, Math.round(Number(count) || 5)));
       const interaction = await ai.interactions.create({
         model: 'gemini-helium',
-        input: `Build a hierarchical interactive Mind Map strictly from these sources:${extra}\n\n${contextText}`,
-        system_instruction: `Return JSON with root title, 3-5 main branch children, and 2-4 sub-node children under each branch. Keep labels concise (2-6 words) and include a short 1-sentence summary per node grounded in the sources. ${languageDirective(language, String(customPrompt || '').trim() || contextText.slice(0, 500))}`,
+        input: `Build a hierarchical interactive Mind Map strictly from these sources with exactly ${branchCount} main branch${branchCount === 1 ? '' : 'es'}:${extra}\n\n${contextText}`,
+        system_instruction: `Return JSON with root title, exactly ${branchCount} main branch children, and 2-3 sub-node children under each branch. Keep labels concise (2-6 words) and include a short 1-sentence summary per node grounded in the sources. ${languageDirective(language, String(customPrompt || '').trim() || contextText.slice(0, 500))}`,
         generation_config: { thinking_level: 'minimal' },
         store: false,
         response_format: {
@@ -2388,7 +2522,7 @@ app.post('/api/notebook/studio', aiRateLimiter, requireCredits('notebook-studio'
     }
 
     if (type === 'flashcards') {
-      const cardCount = Math.max(1, Math.min(30, Math.round(Number(count) || 8)));
+      const cardCount = Math.max(1, Math.min(25, Math.round(Number(count) || 8)));
       const interaction = await ai.interactions.create({
         model: 'gemini-helium',
         input: `Create exactly ${cardCount} high-yield study flashcards grounded strictly in these sources:${extra}\n\n${contextText}`,
@@ -2759,13 +2893,32 @@ async function startServer() {
   if (!IS_PROD) {
     const vitePkg = 'vite';
     const { createServer: createViteServer } = await import(/* @vite-ignore */ vitePkg);
+    const disableHmr =
+      process.env.DISABLE_HMR === 'true' ||
+      Boolean(process.env.K_SERVICE) ||
+      Boolean(process.env.APP_URL && process.env.APP_URL.includes('.run.app'));
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        ...(process.env.DISABLE_HMR === 'true' ? { hmr: false } : {}),
+        ...(disableHmr ? { hmr: false, ws: false } : {}),
       },
       appType: 'spa',
     });
+    if (disableHmr) {
+      app.get('/@vite/client', async (_req, res, next) => {
+        try {
+          const result = await vite.transformRequest('/@vite/client');
+          if (!result) return next();
+          const patched = result.code.replace(
+            /const transport = normalizeModuleRunnerTransport\(\([\s\S]*?\}\)\(\)\);/,
+            'const transport = normalizeModuleRunnerTransport({ async connect() {}, async disconnect() {}, send() {} });'
+          );
+          res.set('Cache-Control', 'no-store').type('application/javascript').send(patched);
+        } catch (err) {
+          next(err);
+        }
+      });
+    }
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');

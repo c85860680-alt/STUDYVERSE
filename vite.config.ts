@@ -113,8 +113,23 @@ export default defineConfig(() => {
       },
     },
     server: {
-      hmr: process.env.DISABLE_HMR !== 'true',
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      hmr: !(
+        process.env.DISABLE_HMR === 'true' ||
+        Boolean(process.env.K_SERVICE) ||
+        Boolean(process.env.APP_URL && process.env.APP_URL.includes('.run.app'))
+      ),
+      ws:
+        process.env.DISABLE_HMR === 'true' ||
+        Boolean(process.env.K_SERVICE) ||
+        Boolean(process.env.APP_URL && process.env.APP_URL.includes('.run.app'))
+          ? (false as const)
+          : undefined,
+      watch:
+        process.env.DISABLE_HMR === 'true' ||
+        Boolean(process.env.K_SERVICE) ||
+        Boolean(process.env.APP_URL && process.env.APP_URL.includes('.run.app'))
+          ? null
+          : {},
     },
   };
 });

@@ -98,73 +98,32 @@ export interface CursorClickLoaderProps {
 }
 
 /**
- * Smooth clickable-style loading indicator featuring an animated mouse pointer
- * pressing a softly glowing target button with expanding circular click ripples.
+ * Answering / processing indicator using the STUDYVERSE logo:
+ * crisp and clear for 2 seconds, then gently fading lightly invisible.
  */
 export const CursorClickLoader: React.FC<CursorClickLoaderProps> = ({
   size = 'md',
   tone = 'default',
   className = '',
 }) => {
-  const cfg =
+  const iconSize =
     size === 'xs'
-      ? { box: 'w-4 h-4', btn: 'w-2.5 h-2.5', ripple: 'w-2.5 h-2.5', cursor: 11, pos: 'top-[4px] left-[4px]', border: 'border-[1.25px]' }
+      ? 16
       : size === 'sm'
-        ? { box: 'w-6 h-6', btn: 'w-4 h-3', ripple: 'w-3.5 h-3.5', cursor: 13, pos: 'top-[6px] left-[7px]', border: 'border-[1.5px]' }
+        ? 22
         : size === 'lg'
-          ? { box: 'w-28 h-20', btn: 'w-24 h-12', ripple: 'w-12 h-12', cursor: 28, pos: 'top-[30px] left-[48px]', border: 'border-2' }
-          : { box: 'w-9 h-8', btn: 'w-7 h-5', ripple: 'w-5 h-5', cursor: 16, pos: 'top-[10px] left-[14px]', border: 'border-[1.75px]' };
-
-  const isLight = tone === 'light';
-  const targetSurface = isLight
-    ? 'bg-white/25 border border-white/60'
-    : 'bg-gradient-to-br from-[#7047EB]/18 via-[#E83E8C]/14 to-[#19B8A6]/18 border border-[#7047EB]/45 dark:border-[#A78BFA]/55';
-  const pointerFill = isLight ? '#FFFFFF' : '#10152B';
-  const pointerStroke = isLight ? '#7047EB' : '#FFFFFF';
-  const rippleA = isLight ? 'border-white/90' : 'border-[#7047EB] dark:border-[#C4B5FD]';
-  const rippleB = isLight ? 'border-white/60' : 'border-[#E83E8C] dark:border-[#F9A8D4]';
+          ? 48
+          : 30;
 
   return (
     <span
-      className={`relative inline-flex items-center justify-center shrink-0 overflow-visible select-none ${cfg.box} ${className}`}
+      className={`relative inline-flex items-center justify-center shrink-0 select-none ${className}`}
       aria-hidden="true"
     >
-      {/* Subtle glowing button target */}
-      <span
-        className={`sv-click-target relative rounded-lg flex items-center justify-center ${cfg.btn} ${targetSurface}`}
-      >
-        {size === 'lg' ? (
-          <span className="h-2 w-12 rounded-full sv-click-bar-shimmer opacity-90" />
-        ) : size === 'md' ? (
-          <span className="h-1 w-3.5 rounded-full sv-click-bar-shimmer opacity-90" />
-        ) : null}
-      </span>
-
-      {/* Dual expanding circular click ripples anchored at click contact point */}
-      <span
-        className={`sv-click-ripple pointer-events-none absolute top-1/2 left-1/2 rounded-full ${cfg.ripple} ${cfg.border} ${rippleA}`}
+      <StudyverseIcon
+        size={iconSize}
+        className={`sv-logo-answer-fade ${tone === 'light' ? 'ring-1 ring-white/50 rounded-[30%]' : ''}`}
       />
-      <span
-        className={`sv-click-ripple-echo pointer-events-none absolute top-1/2 left-1/2 rounded-full ${cfg.ripple} ${cfg.border} ${rippleB}`}
-      />
-
-      {/* Animated mouse pointer clicking the target */}
-      <svg
-        width={cfg.cursor}
-        height={cfg.cursor}
-        viewBox="0 0 24 24"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        className={`sv-cursor-actor pointer-events-none absolute ${cfg.pos} drop-shadow-[0_2px_6px_rgba(112,71,235,0.45)]`}
-      >
-        <path
-          d="M5.5 3.2L18.8 11.4C19.6 11.9 19.3 13.2 18.3 13.4L12.7 14.3L10.3 19.5C9.9 20.4 8.6 20.3 8.3 19.4L4.2 4.6C3.9 3.6 4.7 2.7 5.5 3.2Z"
-          fill={pointerFill}
-          stroke={pointerStroke}
-          strokeWidth="1.75"
-          strokeLinejoin="round"
-        />
-      </svg>
     </span>
   );
 };
@@ -181,51 +140,28 @@ export const StudyverseLoader: React.FC<{ message?: string; fadingOut?: boolean 
       role="status"
       aria-live="polite"
     >
-      <div className="relative flex flex-col items-center">
-        <div className="relative flex items-center justify-center">
-          <div className="absolute -inset-6 rounded-full bg-gradient-to-tr from-[#7047EB]/45 via-[#E83E8C]/35 to-[#19B8A6]/40 sv-click-aura" />
-          <div className="relative z-10 flex items-center justify-center rounded-3xl p-1 shadow-2xl">
-            <StudyverseIcon size={68} />
+      <div className="relative flex flex-col items-center w-full max-w-xs">
+        <div className="flex items-center gap-4">
+          <div className="relative flex items-center justify-center sv-slide-logo">
+            <div className="absolute -inset-4 rounded-full bg-gradient-to-tr from-[#7047EB]/45 via-[#E83E8C]/35 to-[#19B8A6]/40 sv-entry-aura" />
+            <div className="relative z-10 flex items-center justify-center rounded-2xl shadow-2xl">
+              <StudyverseIcon size={58} />
+            </div>
+          </div>
+
+          <div className="sv-slide-wordmark">
+            <div className="font-display font-extrabold text-3xl tracking-tight text-white leading-none">
+              STUDY<span className="sv-gradient-text">VERSE</span>
+            </div>
           </div>
         </div>
 
-        {/* Interactive clickable-style button + animated mouse pointer ripple */}
-        <div className="mt-7 relative flex items-center justify-center">
-          <div className="sv-click-target relative rounded-2xl px-6 py-3 bg-white/8 border border-white/20 backdrop-blur-md flex items-center gap-2.5 shadow-xl">
-            <span className="h-2.5 w-2.5 rounded-full bg-gradient-to-r from-[#19B8A6] to-[#3978F6]" />
-            <span className="text-xs sm:text-sm font-bold tracking-wide text-white/95">
-              Launching Workspace
-            </span>
-          </div>
-
-          <span className="sv-click-ripple pointer-events-none absolute top-1/2 left-1/2 w-12 h-12 rounded-full border-2 border-[#A78BFA]" />
-          <span className="sv-click-ripple-echo pointer-events-none absolute top-1/2 left-1/2 w-12 h-12 rounded-full border-2 border-[#E83E8C]" />
-
-          <svg
-            width="28"
-            height="28"
-            viewBox="0 0 24 24"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            className="sv-cursor-actor pointer-events-none absolute top-[22px] left-[58%] drop-shadow-[0_4px_12px_rgba(232,62,140,0.65)]"
-            aria-hidden="true"
-          >
-            <path
-              d="M5.5 3.2L18.8 11.4C19.6 11.9 19.3 13.2 18.3 13.4L12.7 14.3L10.3 19.5C9.9 20.4 8.6 20.3 8.3 19.4L4.2 4.6C3.9 3.6 4.7 2.7 5.5 3.2Z"
-              fill="#FFFFFF"
-              stroke="#7047EB"
-              strokeWidth="1.75"
-              strokeLinejoin="round"
-            />
-          </svg>
+        {/* Smooth horizontal slide ribbon */}
+        <div className="mt-7 w-56 sm:w-64 h-1.5 rounded-full bg-white/10 overflow-hidden relative shadow-inner">
+          <span className="sv-slide-runner absolute inset-y-0 left-0 w-2/5 rounded-full" />
         </div>
 
-        <div className="mt-7 text-center">
-          <div className="font-display font-extrabold text-2xl tracking-tight text-white">
-            STUDY<span className="sv-gradient-text">VERSE</span>
-          </div>
-          <p className="mt-2 text-sm text-slate-300 font-medium">{message}</p>
-        </div>
+        <p className="mt-4 text-sm text-slate-300 font-medium text-center">{message}</p>
       </div>
     </div>
   );

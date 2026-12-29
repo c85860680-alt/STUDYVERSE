@@ -48,95 +48,46 @@
   color: transparent;
 }
 
-/* Signature Studyverse mouse-pointer click & expanding ripple loading animations */
-@keyframes sv-cursor-click {
+/* Signature Studyverse smooth slide entry animations */
+@keyframes sv-slide-in-logo {
   0% {
-    transform: translate(11px, 11px) scale(1) rotate(-4deg);
-    opacity: 0.92;
-  }
-  26% {
-    transform: translate(1px, 1px) scale(1) rotate(0deg);
-    opacity: 1;
-  }
-  38% {
-    transform: translate(0px, 2px) scale(0.84) rotate(-2deg);
-    opacity: 1;
-  }
-  48% {
-    transform: translate(1px, 1px) scale(1.03) rotate(0deg);
-    opacity: 1;
-  }
-  72% {
-    transform: translate(6px, 6px) scale(0.98) rotate(-2deg);
-    opacity: 0.95;
-  }
-  100% {
-    transform: translate(11px, 11px) scale(1) rotate(-4deg);
-    opacity: 0.92;
-  }
-}
-
-@keyframes sv-target-press {
-  0%, 30%, 58%, 100% {
-    transform: scale(1);
-    box-shadow: 0 0 0 0 rgba(112, 71, 235, 0.28), 0 0 14px rgba(112, 71, 235, 0.18);
-  }
-  38% {
-    transform: scale(0.88);
-    box-shadow: 0 0 0 4px rgba(232, 62, 140, 0.3), 0 0 22px rgba(232, 62, 140, 0.38);
-  }
-  48% {
-    transform: scale(1.04);
-    box-shadow: 0 0 0 2px rgba(25, 184, 166, 0.25), 0 0 18px rgba(112, 71, 235, 0.28);
-  }
-}
-
-@keyframes sv-ripple-ring {
-  0%, 31% {
-    transform: translate(-50%, -50%) scale(0.2);
-    opacity: 0;
-  }
-  36% {
-    transform: translate(-50%, -50%) scale(0.35);
-    opacity: 0.95;
-  }
-  82% {
-    transform: translate(-50%, -50%) scale(2.55);
+    transform: translateX(-28px) scale(0.96);
     opacity: 0;
   }
   100% {
-    transform: translate(-50%, -50%) scale(2.55);
-    opacity: 0;
+    transform: translateX(0) scale(1);
+    opacity: 1;
   }
 }
 
-@keyframes sv-ripple-ring-echo {
-  0%, 39% {
-    transform: translate(-50%, -50%) scale(0.25);
-    opacity: 0;
-  }
-  45% {
-    transform: translate(-50%, -50%) scale(0.45);
-    opacity: 0.65;
-  }
-  94% {
-    transform: translate(-50%, -50%) scale(3.15);
+@keyframes sv-slide-in-wordmark {
+  0% {
+    transform: translateX(28px);
     opacity: 0;
   }
   100% {
-    transform: translate(-50%, -50%) scale(3.15);
-    opacity: 0;
+    transform: translateX(0);
+    opacity: 1;
   }
 }
 
-@keyframes sv-click-glow {
+@keyframes sv-slide-sweep {
+  0% {
+    transform: translateX(-115%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+@keyframes sv-entry-glow {
   0%, 100% {
     opacity: 0.35;
-    transform: scale(0.92);
+    transform: scale(0.96);
   }
-  40% {
-    opacity: 0.85;
-    transform: scale(1.12);
+  50% {
+    opacity: 0.65;
+    transform: scale(1.06);
   }
 }
 
@@ -152,37 +103,61 @@
   }
 }
 
-.sv-cursor-actor {
-  transform-origin: 20% 15%;
-  animation: sv-cursor-click 1.45s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+.sv-slide-logo {
+  animation: sv-slide-in-logo 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
 }
 
-.sv-click-target {
-  animation: sv-target-press 1.45s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-  will-change: transform, box-shadow;
-}
-
-.sv-click-ripple {
-  animation: sv-ripple-ring 1.45s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+.sv-slide-wordmark {
+  animation: sv-slide-in-wordmark 0.65s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
   will-change: transform, opacity;
 }
 
-.sv-click-ripple-echo {
-  animation: sv-ripple-ring-echo 1.45s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+.sv-slide-runner {
+  background: linear-gradient(90deg, transparent 0%, #7047EB 22%, #E83E8C 52%, #FF914D 78%, #19B8A6 92%, transparent 100%);
+  box-shadow: 0 0 14px rgba(112, 71, 235, 0.55), 0 0 24px rgba(232, 62, 140, 0.35);
+  animation: sv-slide-sweep 1.35s cubic-bezier(0.42, 0, 0.58, 1) infinite;
+  will-change: transform;
+}
+
+.sv-entry-aura {
+  filter: blur(20px);
+  animation: sv-entry-glow 2.4s ease-in-out infinite;
   will-change: transform, opacity;
 }
 
-.sv-click-aura {
-  filter: blur(18px);
-  animation: sv-click-glow 1.45s ease-in-out infinite;
-  will-change: transform, opacity;
+/* Answering animation: Studyverse logo stays crisp & clear for 2s, then gently fades */
+@keyframes sv-logo-answer-fade {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0px) drop-shadow(0 0 6px rgba(112, 71, 235, 0.38));
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+    filter: blur(0px) drop-shadow(0 0 10px rgba(232, 62, 140, 0.42));
+  }
+  72% {
+    opacity: 0.45;
+    transform: scale(0.985);
+    filter: blur(0.6px) drop-shadow(0 0 4px rgba(112, 71, 235, 0.16));
+  }
+  86% {
+    opacity: 0.12;
+    transform: scale(0.96);
+    filter: blur(1.2px) drop-shadow(0 0 0 rgba(112, 71, 235, 0));
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0px) drop-shadow(0 0 6px rgba(112, 71, 235, 0.38));
+  }
 }
 
-.sv-click-bar-shimmer {
-  background: linear-gradient(90deg, #7047EB, #E83E8C, #FF914D, #19B8A6, #7047EB);
-  background-size: 240% 100%;
-  animation: sv-ambient-shift 3s linear infinite;
+.sv-logo-answer-fade {
+  animation: sv-logo-answer-fade 4s cubic-bezier(0.42, 0, 0.58, 1) infinite;
+  will-change: opacity, transform, filter;
 }
 
 .sv-hero-gradient {
@@ -271,12 +246,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sv-cursor-actor,
-  .sv-click-target,
-  .sv-click-ripple,
-  .sv-click-ripple-echo,
-  .sv-click-aura,
-  .sv-click-bar-shimmer,
+  .sv-slide-logo,
+  .sv-slide-wordmark,
+  .sv-slide-runner,
+  .sv-entry-aura,
+  .sv-logo-answer-fade,
   .sv-hero-gradient {
     animation: none;
   }

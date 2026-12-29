@@ -1,16 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { Bookmark, Search, X } from 'lucide-react';
+import { Bookmark, Search } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { FORMULAS } from '../../data/catalog';
 import { SaveToNotebookButton } from '../../components/notebook/SaveToNotebookUI';
-import { StudyFileUploadButton, type ExtractedStudyFile } from '../../components/FileUploadButton';
 
 export const FormulaSheetsPage: React.FC = () => {
-  const { language, bookmarkedFormulas, toggleFormulaBookmark } = useApp();
+  const { bookmarkedFormulas, toggleFormulaBookmark } = useApp();
   const [subject, setSubject] = useState<'All' | 'Mathematics' | 'Physics' | 'Chemistry' | 'Bookmarked'>('All');
   const [search, setSearch] = useState('');
-  const [uploadedSheet, setUploadedSheet] = useState<ExtractedStudyFile | null>(null);
-  const [uploadError, setUploadError] = useState('');
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -40,16 +37,6 @@ export const FormulaSheetsPage: React.FC = () => {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
-          <StudyFileUploadButton
-            compact
-            language={language}
-            label="Upload Formula Sheet"
-            onExtracted={(res) => {
-              setUploadError('');
-              setUploadedSheet(res);
-            }}
-            onError={(msg) => setUploadError(msg)}
-          />
           <div className="relative flex-1 sm:w-60">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
             <input
@@ -62,43 +49,6 @@ export const FormulaSheetsPage: React.FC = () => {
           </div>
         </div>
       </div>
-
-      {uploadError && <p className="text-xs font-medium text-rose-600 dark:text-rose-400">{uploadError}</p>}
-
-      {uploadedSheet && (
-        <div className="rounded-2xl bg-white dark:bg-[#131936] border border-[#7047EB]/40 p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="text-xs font-semibold text-[#7047EB] dark:text-[#C4B5FD]">Uploaded Formula Sheet</p>
-              <h3 className="text-sm font-bold text-[#10152B] dark:text-white">{uploadedSheet.fileName}</h3>
-            </div>
-            <div className="flex items-center gap-2">
-              <SaveToNotebookButton
-                compact
-                draft={{
-                  title: uploadedSheet.title.replace(/\.[^.]+$/, ''),
-                  content: uploadedSheet.content,
-                  saveAs: 'both',
-                  sourceType: uploadedSheet.sourceType,
-                  artifactKind: 'note',
-                  featureLabel: 'Formula Sheets',
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => setUploadedSheet(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
-                aria-label="Close preview"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-          <pre className="rounded-xl bg-[#F5F6FC] dark:bg-[#0B0F21] p-4 text-xs font-mono text-[#10152B] dark:text-slate-100 whitespace-pre-wrap max-h-64 overflow-y-auto">
-            {uploadedSheet.content}
-          </pre>
-        </div>
-      )}
 
       <div className="flex flex-wrap gap-2">
         {(['All', 'Mathematics', 'Physics', 'Chemistry', 'Bookmarked'] as const).map((tab) => (

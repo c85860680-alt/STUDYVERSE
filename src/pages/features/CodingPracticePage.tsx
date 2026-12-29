@@ -5,7 +5,6 @@ import { apiPost } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
 import { StudyverseSpinner } from '../../components/Brand';
 import { SaveToNotebookButton } from '../../components/notebook/SaveToNotebookUI';
-import { StudyFileUploadButton } from '../../components/FileUploadButton';
 import type { CodingExercise } from '../../types/studyverse';
 
 interface TestOutput {
@@ -252,16 +251,6 @@ export const CodingPracticePage: React.FC = () => {
               >
                 <RotateCcw className="w-3.5 h-3.5" /> Reset
               </button>
-              <StudyFileUploadButton
-                compact
-                allowRawCode
-                label="Upload Code"
-                onExtracted={(res) => {
-                  setErrorMsg('');
-                  setCode(res.content);
-                }}
-                onError={(msg) => setErrorMsg(msg)}
-              />
               <SaveToNotebookButton
                 compact
                 draft={{

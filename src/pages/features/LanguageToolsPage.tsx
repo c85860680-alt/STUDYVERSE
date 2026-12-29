@@ -10,8 +10,6 @@ import {
 } from '../../lib/multilingual';
 import { StudyverseSpinner } from '../../components/Brand';
 import { SaveToNotebookButton } from '../../components/notebook/SaveToNotebookUI';
-import { StudyFileUploadButton } from '../../components/FileUploadButton';
-import { ImageToTextBar } from '../../components/ImageToTextBar';
 import type { LanguageCode } from '../../types/studyverse';
 
 interface CoachFeedback {
@@ -182,22 +180,11 @@ export const LanguageToolsPage: React.FC<{ mode: 'multilingual' | 'english' }> =
             </button>
           </div>
 
-          <ImageToTextBar
-            compact
-            currentText={userText}
-            buttonLabel="Upload Image (Auto OCR)"
-            onExtractedText={(text) => {
-              setError('');
-              setUserText(text.slice(0, 4000));
-            }}
-            onClearText={() => setUserText('')}
-            onError={(msg) => setError(msg)}
-          />
           <textarea
             rows={4}
             value={userText}
             onChange={(e) => setUserText(e.target.value)}
-            placeholder="Tap Speak to dictate, upload a photo above, or type your response in English..."
+            placeholder="Tap Speak to dictate or type your response in English..."
             className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] p-3.5 text-sm text-[#10152B] dark:text-white"
             required
           />
@@ -215,15 +202,6 @@ export const LanguageToolsPage: React.FC<{ mode: 'multilingual' | 'english' }> =
               {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
               {listening ? 'Listening...' : 'Speak Answer'}
             </button>
-            <StudyFileUploadButton
-              language="en"
-              label="Upload Audio / Text"
-              onExtracted={(res) => {
-                setError('');
-                setUserText(res.content.slice(0, 4000));
-              }}
-              onError={(msg) => setError(msg)}
-            />
             <button
               type="submit"
               disabled={loading || !userText.trim()}
@@ -344,16 +322,6 @@ export const LanguageToolsPage: React.FC<{ mode: 'multilingual' | 'english' }> =
             Translate & Convert Script
           </h3>
           <div className="flex flex-wrap items-center gap-2">
-            <StudyFileUploadButton
-              compact
-              language={language}
-              label="Upload File"
-              onExtracted={(res) => {
-                setError('');
-                setSourceText(res.content.slice(0, 6000));
-              }}
-              onError={(msg) => setError(msg)}
-            />
             <select
               value={targetLang}
               onChange={(e) => setTargetLang(e.target.value as LanguageCode)}
@@ -368,21 +336,11 @@ export const LanguageToolsPage: React.FC<{ mode: 'multilingual' | 'english' }> =
           </div>
         </div>
 
-        <ImageToTextBar
-          currentText={sourceText}
-          buttonLabel="Upload Image (Auto OCR)"
-          onExtractedText={(text) => {
-            setError('');
-            setSourceText(text.slice(0, 6000));
-          }}
-          onClearText={() => setSourceText('')}
-          onError={(msg) => setError(msg)}
-        />
         <textarea
           rows={4}
           value={sourceText}
           onChange={(e) => setSourceText(e.target.value)}
-          placeholder='Paste text in any script, drop a photo above to auto-fill, or type Hinglish/Romanized text...'
+          placeholder="Paste text in any script or type Hinglish/Romanized text..."
           className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] p-3.5 text-sm text-[#10152B] dark:text-white"
           required
         />

@@ -46,17 +46,26 @@ export type FeatureId =
   | 'text-to-speech'
   | 'notes-generator'
   | 'gamification'
-  | 'photo-studio'
-  | 'video-studio';
+  | 'group-chat'
+  | 'ai-chatbot';
 
 export type AppRoute =
   | 'landing'
   | 'auth'
+  | 'home'
   | 'dashboard'
+  | 'settings'
   | 'admin'
   | FeatureId;
 
-export type FeatureCategory = 'All' | 'AI Tools' | 'Exams & Practice' | 'Organization' | 'Analytics' | 'Collaboration' | 'Portals';
+export type FeatureCategory =
+  | 'All'
+  | 'AI Tools'
+  | 'Exams & Practice'
+  | 'Organization'
+  | 'Analytics'
+  | 'Collaboration'
+  | 'Portals';
 
 export interface FeatureMeta {
   id: FeatureId;
@@ -213,4 +222,132 @@ export interface CodingExercise {
   hint: string;
   functionName?: string;
   tests: { input: string; args?: unknown[]; expected: string }[];
+}
+
+// ============================================================================
+// FEATURE 25: GROUP CHAT, PRIVATE MESSAGES & MEDIA SHARING
+// ============================================================================
+
+export interface ChatUserProfile {
+  uid: string;
+  username: string;
+  usernameLower: string;
+  displayName: string;
+  photoURL?: string;
+  bio?: string;
+  updatedAtMs: number;
+}
+
+export interface ChatGroupItem {
+  id: string;
+  creatorId: string;
+  name: string;
+  avatarUrl?: string;
+  description?: string;
+  memberIds: string[];
+  maxMembers: number;
+  createdAtMs: number;
+  updatedAtMs: number;
+  lastMessageText?: string;
+  lastMessageAtMs?: number;
+}
+
+export interface ChatAttachment {
+  fileId: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  kind: 'image' | 'pdf' | 'document' | 'audio' | 'video';
+  url: string;
+}
+
+export interface ChatMessageItem {
+  id: string;
+  senderId: string;
+  senderName: string;
+  senderUsername?: string;
+  text: string;
+  attachments?: ChatAttachment[];
+  replyToId?: string;
+  replyToPreview?: string;
+  readBy?: string[];
+  createdAtMs: number;
+}
+
+export interface ChatInviteItem {
+  id: string;
+  kind: 'group' | 'direct';
+  fromUid: string;
+  fromUsername: string;
+  fromDisplayName: string;
+  toUid: string;
+  groupId?: string;
+  groupName?: string;
+  status: 'pending' | 'accepted' | 'rejected';
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface DirectChatThread {
+  id: string;
+  participantIds: string[];
+  participantNames: Record<string, string>;
+  participantUsernames: Record<string, string>;
+  createdAtMs: number;
+  updatedAtMs: number;
+  lastMessageText?: string;
+  lastMessageAtMs?: number;
+}
+
+export interface UserBlockItem {
+  id: string;
+  blockerId: string;
+  blockedId: string;
+  blockedUsername: string;
+  createdAtMs: number;
+}
+
+export interface ChatReportItem {
+  id: string;
+  reporterId: string;
+  targetUid: string;
+  targetGroupId?: string;
+  reason: string;
+  createdAtMs: number;
+}
+
+// ============================================================================
+// FEATURE 26: STANDALONE AI CHATBOT
+// ============================================================================
+
+export type ChatbotMode =
+  | 'general'
+  | 'study'
+  | 'creative'
+  | 'coding'
+  | 'writing';
+
+export interface ChatbotAttachment {
+  name: string;
+  mimeType: string;
+  kind: 'image' | 'document';
+  sizeBytes: number;
+}
+
+export interface ChatbotMessageItem {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  attachment?: ChatbotAttachment;
+  createdAtMs: number;
+}
+
+export interface ChatbotSessionItem {
+  id: string;
+  ownerId: string;
+  title: string;
+  mode: ChatbotMode;
+  messages: ChatbotMessageItem[];
+  createdAtMs: number;
+  updatedAtMs: number;
 }

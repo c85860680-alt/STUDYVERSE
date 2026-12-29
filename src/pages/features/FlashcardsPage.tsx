@@ -17,10 +17,8 @@ import { SUBJECTS } from '../../data/catalog';
 import { apiPost } from '../../lib/api';
 import { StudyverseSpinner } from '../../components/Brand';
 import { SaveToNotebookButton } from '../../components/notebook/SaveToNotebookUI';
-import { StudyFileUploadButton, type ExtractedStudyFile } from '../../components/FileUploadButton';
-import { ImageToTextBar } from '../../components/ImageToTextBar';
 
-const COUNT_PRESETS = [3, 5, 8, 10, 15, 20];
+const COUNT_PRESETS = [1, 5, 10, 15, 20, 25];
 
 export const FlashcardsPage: React.FC = () => {
   const { flashcards, language, saveFlashcard, updateFlashcard, deleteFlashcard, recordStudyActivity } = useApp();
@@ -99,10 +97,10 @@ export const FlashcardsPage: React.FC = () => {
     e.preventDefault();
     const trimmed = genNotes.trim();
     if (trimmed.length < 15) {
-      setGenError('Paste at least a short sentence or upload a file to generate flashcards.');
+      setGenError('Paste at least a short sentence of notes to generate flashcards.');
       return;
     }
-    const targetCount = Math.max(1, Math.min(30, Math.round(Number(genCount) || 8)));
+    const targetCount = Math.max(1, Math.min(25, Math.round(Number(genCount) || 8)));
     setGenError('');
     setGenerating(true);
     try {
@@ -219,60 +217,6 @@ export const FlashcardsPage: React.FC = () => {
     setConfirmDeleteMode('none');
   };
 
-  const handleUploadedFile = async (res: ExtractedStudyFile) => {
-    const cleanDeck = res.title.replace(/\.[^.]+$/, '').slice(0, 40) || 'Uploaded Deck';
-    const raw = res.content.replace(/\r/g, '').trim();
-    const maxCount = Math.max(1, Math.min(30, Math.round(Number(genCount) || 8)));
-    const pairs: Array<{ front: string; back: string }> = [];
-
-    const qaMatches = raw.matchAll(/Q:\s*([\s\S]+?)\n+A:\s*([\s\S]+?)(?=\n+Q:|$)/gi);
-    for (const m of qaMatches) {
-      if (m[1]?.trim() && m[2]?.trim()) {
-        pairs.push({ front: m[1].trim().slice(0, 300), back: m[2].trim().slice(0, 600) });
-      }
-      if (pairs.length >= maxCount) break;
-    }
-
-    if (pairs.length === 0) {
-      const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
-      for (const line of lines) {
-        const sep = line.includes(' - ') ? ' - ' : line.includes(': ') ? ': ' : '';
-        if (sep) {
-          const idx = line.indexOf(sep);
-          const f = line.slice(0, idx).replace(/^[-*•\d.)\s]+/, '').trim();
-          const b = line.slice(idx + sep.length).trim();
-          if (f.length >= 2 && b.length >= 2) {
-            pairs.push({ front: f.slice(0, 300), back: b.slice(0, 600) });
-          }
-        }
-        if (pairs.length >= maxCount) break;
-      }
-    }
-
-    if (pairs.length > 0) {
-      for (const p of pairs) {
-        await saveFlashcard({
-          deck: cleanDeck,
-          subject,
-          front: p.front,
-          back: p.back,
-          mastered: false,
-          reviewCount: 0,
-        });
-      }
-      setDeckFilter(cleanDeck);
-      setIndex(0);
-      setFlipped(false);
-      showNotice(`Created ${pairs.length} flashcard${pairs.length === 1 ? '' : 's'} from ${res.fileName}.`);
-    } else {
-      setGenDeck(cleanDeck);
-      setGenNotes(raw);
-      setShowCreate(false);
-      setShowGenerate(true);
-      showNotice(`Loaded ${res.fileName} — choose how many flashcards to create and click Generate.`);
-    }
-  };
-
   return (
     <div className="space-y-6">
       <div className="rounded-2xl bg-white dark:bg-[#131936] border border-[#E4E7F5] dark:border-[#222B52] p-6 flex flex-wrap items-center justify-between gap-4">
@@ -297,13 +241,6 @@ export const FlashcardsPage: React.FC = () => {
               }}
             />
           )}
-          <StudyFileUploadButton
-            compact
-            language={language}
-            label="Upload File"
-            onExtracted={(res) => void handleUploadedFile(res)}
-            onError={(msg) => showNotice(msg)}
-          />
           <button
             type="button"
             onClick={() => {
@@ -329,7 +266,7 @@ export const FlashcardsPage: React.FC = () => {
             className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold text-white sv-gradient-bg cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            New Card
+            Add Q &amp; A Card
           </button>
         </div>
       </div>
@@ -434,20 +371,9 @@ export const FlashcardsPage: React.FC = () => {
                 Generate Flashcards with AI
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Pick exactly how many flashcards to make from your notes or an uploaded PDF, photo, audio, or text file.
+                Pick exactly how many flashcards to make from your pasted study notes.
               </p>
             </div>
-            <StudyFileUploadButton
-              compact
-              language={language}
-              label="Load Notes / PDF"
-              onExtracted={(res) => {
-                setGenError('');
-                setGenDeck(res.title.replace(/\.[^.]+$/, '').slice(0, 40) || 'Uploaded Deck');
-                setGenNotes(res.content);
-              }}
-              onError={(msg) => setGenError(msg)}
-            />
           </div>
 
           <div className="grid sm:grid-cols-2 gap-4">
@@ -500,37 +426,26 @@ export const FlashcardsPage: React.FC = () => {
                 <input
                   type="number"
                   min={1}
-                  max={30}
+                  max={25}
                   value={genCount}
-                  onChange={(e) => setGenCount(Math.max(1, Math.min(30, Number(e.target.value) || 1)))}
+                  onChange={(e) => setGenCount(Math.max(1, Math.min(25, Math.round(Number(e.target.value) || 1))))}
                   className="w-20 rounded-lg border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] px-2.5 py-1.5 text-xs font-bold text-[#10152B] dark:text-white tabular-nums"
                   aria-label="Custom number of flashcards"
                 />
-                <span className="text-[11px] text-slate-400">(1–30)</span>
+                <span className="text-[11px] text-slate-400">(1–25)</span>
               </div>
             </div>
           </div>
 
           <div className="space-y-2">
             <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Study Notes / Content
+              Study Notes / Text Content
             </label>
-            <ImageToTextBar
-              currentText={genNotes}
-              buttonLabel="Upload Image (Auto OCR)"
-              onExtractedText={(text, meta) => {
-                setGenError('');
-                if (!genDeck.trim()) setGenDeck(meta.fileName.replace(/\.[^.]+$/, '').slice(0, 40) || 'Photo Deck');
-                setGenNotes(text);
-              }}
-              onClearText={() => setGenNotes('')}
-              onError={(msg) => setGenError(msg)}
-            />
             <textarea
               rows={5}
               value={genNotes}
               onChange={(e) => setGenNotes(e.target.value)}
-              placeholder="Paste your chapter notes, drop a photo above to auto-fill text, or click Load Notes / PDF..."
+              placeholder="Paste your chapter notes or study text here..."
               className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] p-3 text-sm text-[#10152B] dark:text-white"
               required
             />
@@ -586,22 +501,32 @@ export const FlashcardsPage: React.FC = () => {
               ))}
             </select>
           </div>
-          <textarea
-            rows={2}
-            value={front}
-            onChange={(e) => setFront(e.target.value)}
-            placeholder="Front (Question, term, or formula)"
-            className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] p-3 text-sm text-[#10152B] dark:text-white"
-            required
-          />
-          <textarea
-            rows={3}
-            value={back}
-            onChange={(e) => setBack(e.target.value)}
-            placeholder="Back (Answer or concise explanation)"
-            className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] p-3 text-sm text-[#10152B] dark:text-white"
-            required
-          />
+          <div className="space-y-1.5">
+            <label className="block text-xs font-bold uppercase tracking-wide text-[#7047EB] dark:text-[#C4B5FD]">
+              Question (Paste separately)
+            </label>
+            <textarea
+              rows={2}
+              value={front}
+              onChange={(e) => setFront(e.target.value)}
+              placeholder="Paste or type your question, term, or formula..."
+              className="w-full rounded-xl border border-[#7047EB]/35 dark:border-[#7047EB]/45 bg-[#F5F6FC] dark:bg-[#0B0F21] p-3 text-sm text-[#10152B] dark:text-white"
+              required
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="block text-xs font-bold uppercase tracking-wide text-[#0F9486] dark:text-[#5EEAD4]">
+              Answer (Paste separately)
+            </label>
+            <textarea
+              rows={3}
+              value={back}
+              onChange={(e) => setBack(e.target.value)}
+              placeholder="Paste or type the answer or concise explanation..."
+              className="w-full rounded-xl border border-[#19B8A6]/35 dark:border-[#19B8A6]/45 bg-[#F5F6FC] dark:bg-[#0B0F21] p-3 text-sm text-[#10152B] dark:text-white"
+              required
+            />
+          </div>
           <div className="flex justify-end gap-2">
             <button
               type="button"

@@ -5,18 +5,15 @@ import { SUBJECTS } from '../../data/catalog';
 import { PWAInstallButton, useOnlineStatus } from '../../components/PWAControls';
 import { MarkdownView } from '../../components/MarkdownView';
 import { SaveToNotebookButton } from '../../components/notebook/SaveToNotebookUI';
-import { StudyFileUploadButton } from '../../components/FileUploadButton';
-import { ImageToTextBar } from '../../components/ImageToTextBar';
 import { CursorClickLoader } from '../../components/Brand';
 
 export const OfflineModePage: React.FC = () => {
   const isOnline = useOnlineStatus();
-  const { notes, flashcards, language, pendingSync, syncing, syncNow, saveNote, deleteNote } = useApp();
+  const { notes, flashcards, pendingSync, syncing, syncNow, saveNote, deleteNote } = useApp();
   const [title, setTitle] = useState('');
   const [subject, setSubject] = useState(SUBJECTS[0]);
   const [content, setContent] = useState('');
   const [syncMessage, setSyncMessage] = useState('');
-  const [uploadError, setUploadError] = useState('');
   const swSupported = typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
 
   const handleSync = async () => {
@@ -81,25 +78,7 @@ export const OfflineModePage: React.FC = () => {
         onSubmit={(e) => void handleAddNote(e)}
         className="rounded-2xl bg-white dark:bg-[#131936] border border-[#E4E7F5] dark:border-[#222B52] p-6 space-y-4"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-bold text-[#10152B] dark:text-white">Quick Offline Note</h3>
-          <StudyFileUploadButton
-            compact
-            language={language}
-            label="Upload File Offline"
-            onExtracted={async (res) => {
-              setUploadError('');
-              const noteTitle = res.title.replace(/\.[^.]+$/, '') || 'Uploaded Note';
-              setTitle(noteTitle);
-              setContent(res.content);
-              await saveNote({ title: noteTitle, subject, source: 'manual', content: res.content });
-              setSyncMessage(`Saved "${noteTitle}" to your offline library.`);
-              setTimeout(() => setSyncMessage(''), 3500);
-            }}
-            onError={(msg) => setUploadError(msg)}
-          />
-        </div>
-        {uploadError && <p className="text-xs text-rose-600 dark:text-rose-400">{uploadError}</p>}
+        <h3 className="text-sm font-bold text-[#10152B] dark:text-white">Quick Offline Note</h3>
         <div className="grid sm:grid-cols-3 gap-3">
           <input
             type="text"
@@ -119,23 +98,11 @@ export const OfflineModePage: React.FC = () => {
             ))}
           </select>
         </div>
-        <ImageToTextBar
-          compact
-          currentText={content}
-          buttonLabel="Upload Image (Auto OCR)"
-          onExtractedText={(text, meta) => {
-            setUploadError('');
-            if (!title.trim()) setTitle(meta.fileName.replace(/\.[^.]+$/, ''));
-            setContent(text);
-          }}
-          onClearText={() => setContent('')}
-          onError={(msg) => setUploadError(msg)}
-        />
         <textarea
           rows={3}
           value={content}
           onChange={(e) => setContent(e.target.value)}
-          placeholder="Write summary notes or drop a photo above to auto-fill text offline..."
+          placeholder="Write or paste summary notes offline..."
           className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] p-3 text-sm text-[#10152B] dark:text-white"
           required
         />
@@ -151,7 +118,7 @@ export const OfflineModePage: React.FC = () => {
         <h3 className="text-sm font-bold text-[#10152B] dark:text-white">Saved Offline Library</h3>
         {notes.length === 0 ? (
           <div className="rounded-2xl bg-white dark:bg-[#131936] border border-[#E4E7F5] dark:border-[#222B52] p-8 text-center text-sm text-slate-500">
-            No saved notes yet. Save summaries from AI Tutor, PDF Upload, Handwriting OCR, or add one above.
+            No saved notes yet. Save summaries from AI Tutor, Text Analyzer, or add one above.
           </div>
         ) : (
           notes.map((n) => (

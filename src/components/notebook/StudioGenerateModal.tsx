@@ -2,29 +2,23 @@ import React, { useState } from 'react';
 import {
   CheckSquare,
   FileText,
-  Headphones,
-  Image as ImageIcon,
   Layers,
   Link2,
   Sparkles,
   Square,
-  Upload,
   X,
 } from 'lucide-react';
 import { apiPost } from '../../lib/api';
-import { processStudyFile } from '../../lib/documentProcessor';
 import { makeNotebookId } from '../../lib/notebookStore';
-import { ImageToTextBar } from '../ImageToTextBar';
 import { CursorClickLoader } from '../Brand';
 import type { LanguageCode } from '../../types/studyverse';
 import type {
   NotebookArtifact,
   NotebookSource,
-  SourceType,
   StudioArtifactKind,
 } from '../../types/notebook';
 
-type InputMode = 'selected' | 'upload' | 'paste' | 'url';
+type InputMode = 'selected' | 'paste' | 'url';
 
 interface StudioGenerateModalProps {
   toolKind: Exclude<StudioArtifactKind, 'note'>;
@@ -49,23 +43,16 @@ export const StudioGenerateModal: React.FC<StudioGenerateModalProps> = ({
   onSourceAdded,
   onGenerated,
 }) => {
-  const [mode, setMode] = useState<InputMode>(selectedSources.length > 0 ? 'selected' : 'upload');
-  const [file, setFile] = useState<File | null>(null);
+  const [mode, setMode] = useState<InputMode>(selectedSources.length > 0 ? 'selected' : 'paste');
   const [pasteTitle, setPasteTitle] = useState('');
   const [pasteText, setPasteText] = useState('');
   const [urlInput, setUrlInput] = useState('');
   const [customPrompt, setCustomPrompt] = useState('');
-  const [itemCount, setItemCount] = useState<number>(toolKind === 'quiz' ? 6 : 8);
+  const [itemCount, setItemCount] = useState<number>(toolKind === 'quiz' ? 6 : toolKind === 'mind_map' ? 5 : 8);
   const [saveToSources, setSaveToSources] = useState(true);
   const [busy, setBusy] = useState(false);
   const [statusText, setStatusText] = useState('');
   const [error, setError] = useState('');
-
-  const handleFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0] || null;
-    setFile(f);
-    setError('');
-  };
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,47 +66,11 @@ export const StudioGenerateModal: React.FC<StudioGenerateModalProps> = ({
 
       if (mode === 'selected') {
         if (!selectedSources.length) {
-          setError('No notebook sources are selected. Upload a file, paste text, or enter a URL instead.');
+          setError('No notebook sources are selected. Paste text or enter a URL instead.');
           setBusy(false);
           return;
         }
         targetSources = selectedSources;
-      } else if (mode === 'upload') {
-        if (!file) {
-          setError('Please choose a PDF, DOCX, TXT/MD, image, or audio file to analyze.');
-          setBusy(false);
-          return;
-        }
-        setStatusText('Processing uploaded file...');
-        const processed = await processStudyFile(file, {
-          language,
-          onProgress: (p) => setStatusText(`${p.percent}% · ${p.message}`),
-        });
-        setStatusText('Building Source Guide...');
-        const guideKind = processed.sourceType === 'pdf' ? 'pdf' : processed.sourceType === 'docx' ? 'docx' : 'text';
-        const extractRes = await apiPost<{ title: string; content: string; summary: string; keyTopics: string[] }>(
-          '/api/notebook/extract-source',
-          {
-            kind: guideKind,
-            title: processed.title,
-            content: processed.content,
-            language,
-          }
-        );
-        const mappedType: SourceType = processed.sourceType === 'docx' ? 'text' : processed.sourceType;
-
-        const newSource: NotebookSource = {
-          id: makeNotebookId('src'),
-          title: extractRes.title,
-          type: mappedType,
-          content: extractRes.content,
-          summary: extractRes.summary,
-          keyTopics: extractRes.keyTopics,
-          selected: true,
-          createdAtMs: Date.now(),
-        };
-        if (saveToSources) pendingSourceToSave = newSource;
-        targetSources = [newSource];
       } else if (mode === 'paste') {
         if (pasteText.trim().length < 15) {
           setError('Please paste at least a short sentence of content to analyze.');
@@ -189,7 +140,7 @@ export const StudioGenerateModal: React.FC<StudioGenerateModalProps> = ({
         sources: targetSources.map((s) => ({ id: s.id, title: s.title, type: s.type, content: s.content })),
         customPrompt: customPrompt.trim(),
         language,
-        count: toolKind === 'flashcards' || toolKind === 'quiz' ? itemCount : undefined,
+        count: toolKind === 'flashcards' || toolKind === 'quiz' || toolKind === 'mind_map' ? Math.max(1, Math.min(25, Math.round(Number(itemCount) || 5))) : undefined,
       });
 
       const artifact: NotebookArtifact = {
@@ -231,7 +182,7 @@ export const StudioGenerateModal: React.FC<StudioGenerateModalProps> = ({
                 Generate {toolLabel}
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                {toolDesc} · Choose selected sources or upload new content to analyze
+                {toolDesc} · Choose selected sources, paste text, or enter a URL
               </p>
             </div>
           </div>
@@ -248,10 +199,9 @@ export const StudioGenerateModal: React.FC<StudioGenerateModalProps> = ({
 
         <form onSubmit={handleGenerate} className="p-6 overflow-y-auto flex-1 space-y-4">
           {/* Input Source Mode Tabs */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className="grid grid-cols-3 gap-2">
             {[
               { id: 'selected' as InputMode, label: `Sources (${selectedSources.length})`, icon: Layers },
-              { id: 'upload' as InputMode, label: 'Upload File', icon: Upload },
               { id: 'paste' as InputMode, label: 'Paste Text', icon: FileText },
               { id: 'url' as InputMode, label: 'Website URL', icon: Link2 },
             ].map((tab) => (
@@ -289,65 +239,14 @@ export const StudioGenerateModal: React.FC<StudioGenerateModalProps> = ({
                 </>
               ) : (
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  No sources are selected in the left panel yet. Switch to <strong>Upload File</strong>, <strong>Paste Text</strong>, or <strong>Website URL</strong> above to analyze new content directly!
+                  No sources are selected in the left panel yet. Switch to <strong>Paste Text</strong> or <strong>Website URL</strong> above to analyze new content directly!
                 </p>
               )}
             </div>
           )}
 
-          {mode === 'upload' && (
-            <label className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#7047EB]/40 bg-[#F5F6FC] dark:bg-[#0B0F21] p-7 text-center cursor-pointer hover:border-[#7047EB] transition">
-              <div className={`sv-squircle-icon w-12 h-12 bg-gradient-to-br ${toolGrad} text-white flex items-center justify-center shadow-md mb-2.5`}>
-                <Upload className="w-5 h-5" />
-              </div>
-              {file ? (
-                <>
-                  <p className="text-sm font-bold text-[#10152B] dark:text-white truncate max-w-full px-2">
-                    {file.name}
-                  </p>
-                  <p className="text-[11px] text-[#19B8A6] font-semibold mt-0.5">
-                    Ready to analyze · Click to change file
-                  </p>
-                </>
-              ) : (
-                <>
-                  <p className="text-sm font-bold text-[#10152B] dark:text-white">
-                    Upload content to analyze
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    PDF, DOCX, TXT, MD, CSV, Image/Notes Photo (auto-compressed OCR), or Audio
-                  </p>
-                  <div className="mt-3 flex flex-wrap justify-center gap-3 text-[11px] font-semibold text-slate-500">
-                    <span className="inline-flex items-center gap-1"><FileText className="w-3.5 h-3.5 text-[#3978F6]" /> PDF / DOCX</span>
-                    <span className="inline-flex items-center gap-1"><ImageIcon className="w-3.5 h-3.5 text-[#E83E8C]" /> Photo/OCR</span>
-                    <span className="inline-flex items-center gap-1"><Headphones className="w-3.5 h-3.5 text-[#19B8A6]" /> Audio</span>
-                  </div>
-                </>
-              )}
-              <input
-                type="file"
-                disabled={busy}
-                onChange={handleFilePick}
-                accept=".pdf,.docx,.txt,.md,.csv,image/*,audio/*"
-                className="hidden"
-              />
-            </label>
-          )}
-
           {mode === 'paste' && (
             <div className="space-y-3">
-              <ImageToTextBar
-                compact
-                currentText={pasteText}
-                buttonLabel="Upload Image (Auto OCR)"
-                onExtractedText={(text, meta) => {
-                  setError('');
-                  setPasteText(text);
-                  if (!pasteTitle.trim()) setPasteTitle(meta.fileName.replace(/\.[^.]+$/, ''));
-                }}
-                onClearText={() => setPasteText('')}
-                onError={(msg) => setError(msg)}
-              />
               <input
                 type="text"
                 value={pasteTitle}
@@ -359,7 +258,7 @@ export const StudioGenerateModal: React.FC<StudioGenerateModalProps> = ({
                 rows={5}
                 value={pasteText}
                 onChange={(e) => setPasteText(e.target.value)}
-                placeholder="Paste your chapter, notes, or upload a photo above to auto-fill text..."
+                placeholder="Paste your chapter or study notes here..."
                 className="w-full rounded-xl border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] px-3.5 py-2.5 text-xs sm:text-sm text-[#10152B] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#7047EB]"
               />
             </div>
@@ -389,17 +288,17 @@ export const StudioGenerateModal: React.FC<StudioGenerateModalProps> = ({
               {saveToSources
                 ? <CheckSquare className="w-4 h-4 text-[#7047EB] dark:text-[#C4B5FD]" />
                 : <Square className="w-4 h-4 text-slate-400" />}
-              Also add this uploaded content to notebook Sources
+              Also add this content to notebook Sources
             </button>
           )}
 
-          {(toolKind === 'flashcards' || toolKind === 'quiz') && (
+          {(toolKind === 'flashcards' || toolKind === 'quiz' || toolKind === 'mind_map') && (
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                How many {toolKind === 'flashcards' ? 'flashcards' : 'quiz questions'} do you want to make?
+                How many {toolKind === 'flashcards' ? 'flashcards' : toolKind === 'quiz' ? 'quiz questions' : 'main branches'} do you want to make?
               </label>
               <div className="flex flex-wrap items-center gap-2">
-                {(toolKind === 'flashcards' ? [3, 5, 8, 10, 15, 20] : [3, 5, 6, 10, 15]).map((n) => (
+                {[1, 5, 10, 15, 20, 25].map((n) => (
                   <button
                     key={n}
                     type="button"
@@ -419,19 +318,15 @@ export const StudioGenerateModal: React.FC<StudioGenerateModalProps> = ({
                   <input
                     type="number"
                     min={1}
-                    max={toolKind === 'flashcards' ? 30 : 25}
+                    max={25}
                     disabled={busy}
                     value={itemCount}
                     onChange={(e) =>
-                      setItemCount(
-                        Math.max(1, Math.min(toolKind === 'flashcards' ? 30 : 25, Number(e.target.value) || 1))
-                      )
+                      setItemCount(Math.max(1, Math.min(25, Math.round(Number(e.target.value) || 1))))
                     }
                     className="w-16 rounded-lg border border-[#E4E7F5] dark:border-[#222B52] bg-[#F5F6FC] dark:bg-[#0B0F21] px-2 py-1.5 text-xs font-bold text-[#10152B] dark:text-white tabular-nums"
                   />
-                  <span className="text-[11px] text-slate-400">
-                    (1–{toolKind === 'flashcards' ? 30 : 25})
-                  </span>
+                  <span className="text-[11px] text-slate-400">(1–25)</span>
                 </div>
               </div>
             </div>

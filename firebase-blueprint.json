@@ -196,6 +196,127 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["announcement", "allowGuestMode", "defaultLanguage", "updatedAt"]
+    },
+    "ChatProfile": {
+      "title": "ChatProfile",
+      "description": "Public non-PII username directory profile for Group Chat search",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "username": { "type": "string", "maxLength": 28 },
+        "usernameLower": { "type": "string", "maxLength": 28 },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "bio": { "type": "string", "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "usernameLower", "displayName", "updatedAt"]
+    },
+    "ChatGroup": {
+      "title": "ChatGroup",
+      "description": "Authorized group conversation (2–12 members)",
+      "type": "object",
+      "properties": {
+        "creatorId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "avatarUrl": { "type": "string", "maxLength": 500 },
+        "description": { "type": "string", "maxLength": 240 },
+        "memberIds": { "type": "array", "items": { "type": "string" } },
+        "maxMembers": { "type": "integer" },
+        "lastMessageText": { "type": "string", "maxLength": 300 },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["creatorId", "name", "memberIds", "maxMembers", "createdAt", "updatedAt"]
+    },
+    "DirectChat": {
+      "title": "DirectChat",
+      "description": "Private 1-to-1 conversation restricted to two participants",
+      "type": "object",
+      "properties": {
+        "participantIds": { "type": "array", "items": { "type": "string" } },
+        "participantNames": { "type": "object" },
+        "participantUsernames": { "type": "object" },
+        "lastMessageText": { "type": "string", "maxLength": 300 },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["participantIds", "participantNames", "participantUsernames", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time message inside a group or direct chat",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 80 },
+        "senderUsername": { "type": "string", "maxLength": 28 },
+        "text": { "type": "string", "maxLength": 4000 },
+        "attachments": { "type": "array" },
+        "replyToId": { "type": "string", "maxLength": 128 },
+        "replyToPreview": { "type": "string", "maxLength": 200 },
+        "readBy": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "senderName", "text", "createdAt"]
+    },
+    "ChatInvite": {
+      "title": "ChatInvite",
+      "description": "Group or direct chat invitation",
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "enum": ["group", "direct"] },
+        "fromUid": { "type": "string", "maxLength": 128 },
+        "fromUsername": { "type": "string", "maxLength": 28 },
+        "fromDisplayName": { "type": "string", "maxLength": 80 },
+        "toUid": { "type": "string", "maxLength": 128 },
+        "groupId": { "type": "string", "maxLength": 128 },
+        "groupName": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["kind", "fromUid", "fromUsername", "fromDisplayName", "toUid", "status", "createdAt", "updatedAt"]
+    },
+    "UserBlock": {
+      "title": "UserBlock",
+      "description": "Private block entry managed by the blocker",
+      "type": "object",
+      "properties": {
+        "blockerId": { "type": "string", "maxLength": 128 },
+        "blockedId": { "type": "string", "maxLength": 128 },
+        "blockedUsername": { "type": "string", "maxLength": 28 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["blockerId", "blockedId", "blockedUsername", "createdAt"]
+    },
+    "ChatReport": {
+      "title": "ChatReport",
+      "description": "Abuse/safety report readable strictly by admins",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string", "maxLength": 128 },
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "targetGroupId": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "targetUid", "reason", "createdAt"]
+    },
+    "ChatbotSession": {
+      "title": "ChatbotSession",
+      "description": "Persisted standalone AI Chatbot conversation session per user",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 140 },
+        "mode": { "type": "string", "enum": ["general", "study", "creative", "coding", "writing"] },
+        "payloadJson": { "type": "string", "maxLength": 900000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "mode", "payloadJson", "updatedAt"]
     }
   },
   "firestore": {
@@ -227,6 +348,10 @@
       "schema": { "$ref": "#/entities/FormulaBookmark" },
       "description": "Bookmarked formulas per user"
     },
+    "/users/{userId}/chatbotSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/ChatbotSession" },
+      "description": "Standalone AI Chatbot conversation history per user"
+    },
     "/studyGroups/{groupId}": {
       "schema": { "$ref": "#/entities/StudyGroup" },
       "description": "Collaborative peer study groups"
@@ -234,6 +359,38 @@
     "/studyGroups/{groupId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/GroupMessage" },
       "description": "Discussion messages and shared notes in a study group"
+    },
+    "/chatProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/ChatProfile" },
+      "description": "Public non-PII username directory profiles"
+    },
+    "/chatGroups/{groupId}": {
+      "schema": { "$ref": "#/entities/ChatGroup" },
+      "description": "Authorized group chat rooms (2–12 members)"
+    },
+    "/chatGroups/{groupId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time group chat messages"
+    },
+    "/directChats/{threadId}": {
+      "schema": { "$ref": "#/entities/DirectChat" },
+      "description": "Private 1-to-1 direct chats"
+    },
+    "/directChats/{threadId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time private direct chat messages"
+    },
+    "/chatInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/ChatInvite" },
+      "description": "Group and direct chat invitations"
+    },
+    "/userBlocks/{blockId}": {
+      "schema": { "$ref": "#/entities/UserBlock" },
+      "description": "User block records private to blocker"
+    },
+    "/chatReports/{reportId}": {
+      "schema": { "$ref": "#/entities/ChatReport" },
+      "description": "Chat safety reports (admin read only)"
     },
     "/classrooms/{classId}": {
       "schema": { "$ref": "#/entities/Classroom" },
